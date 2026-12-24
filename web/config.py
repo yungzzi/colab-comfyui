@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,21 @@ class AppConfig:
     drive_base_dir: str
     remote_comfy_dir: str
     ssh_control_dir: str
+    relay_ssh_host: str
+    relay_remote_host: str
+    relay_remote_user: str
+    relay_remote_port: int
+    relay_bind_port: int
+    relay_key_path: str
+
+    @property
+    def relay_configured(self) -> bool:
+        return bool(
+            self.relay_ssh_host
+            and self.relay_remote_host
+            and self.relay_remote_user
+            and Path(os.path.expanduser(self.relay_key_path)).is_file()
+        )
 
 
 def load_config() -> AppConfig:
@@ -58,6 +74,12 @@ def load_config() -> AppConfig:
         drive_base_dir=env.get("DRIVE_BASE_DIR", "/content/drive/MyDrive/colab-comfyui"),
         remote_comfy_dir=env.get("REMOTE_COMFY_DIR", "/content/ComfyUI"),
         ssh_control_dir=env.get("SSH_CONTROL_DIR", "/tmp/colab-comfyui-ssh"),
+        relay_ssh_host=env.get("RELAY_SSH_HOST", ""),
+        relay_remote_host=env.get("RELAY_REMOTE_HOST", ""),
+        relay_remote_user=env.get("RELAY_REMOTE_USER", ""),
+        relay_remote_port=int(env.get("RELAY_REMOTE_PORT", "22")),
+        relay_bind_port=int(env.get("RELAY_BIND_PORT", "18188")),
+        relay_key_path=env.get("RELAY_KEY_PATH", "~/.ssh/id_ed25519_colab_relay"),
     )
 
 

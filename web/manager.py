@@ -47,7 +47,7 @@ class LogBus:
             inferred = "error"
         elif "[WARN]" in cleaned or "WARNING" in cleaned or "503" in cleaned or "REQUIRED:" in cleaned:
             inferred = "warn"
-        elif "[OK]" in cleaned or "Session READY" in cleaned or "启动成功" in cleaned or "Mounted" in cleaned:
+        elif "[OK]" in cleaned or "Session READY" in cleaned or "启动成功" in cleaned or "已就绪" in cleaned:
             inferred = "ok"
         entry = {
             "seq": self._seq,
@@ -112,11 +112,16 @@ class ColabManager:
         self._active_proc: asyncio.subprocess.Process | None = None
         self._cancel_requested = False
 
-        # Interactive Drive OAuth state when colab drivemount prompts for browser auth + Enter
         self._pending_auth: dict[str, str] | None = None
 
         self._tunnel_proc: asyncio.subprocess.Process | None = None
         self._tunnel_reader_task: asyncio.Task[None] | None = None
+        self._tunnel_mode: str = "auto"
+
+        # Lightweight cache to avoid excessive colab CLI calls during UI polling
+        self._usage_cache: dict[str, Any] = {"ts": 0.0, "balance": None, "rate": None, "active_assignments": None}
+        self._last_comfy_probe_ts: float = 0.0
+        self._last_comfy_stats: dict[str, Any] | None = None
 
     @property
     def cfg(self) -> AppConfig:
@@ -170,9 +175,9 @@ class ColabManager:
             return False
 
     def _probe_comfy_stats(self, port: int) -> dict[str, Any] | None:
-        url = f"http://127.0.0.1:{port}/system_stats"
+        url = f"http://127.0.0.1:{port}/api/system_stats"
         try:
-            with urllib.request.urlopen(url, timeout=1.2) as resp:
+            with urllib.request.urlopen(url, timeout=2.5) as resp:
                 if resp.status == 200:
                     return json.loads(resp.read().decode("utf-8"))
         except Exception:
@@ -203,7 +208,6 @@ class ColabManager:
         self.logs.emit(f"$ {' '.join(cmd)}", level="info")
 
         env = os.environ.copy()
-        # Prevent Python webbrowser/gio from failing loudly inside headless WSL; URL is surfaced in UI
         env["BROWSER"] = "/bin/true"
         env["PYTHONUNBUFFERED"] = "1"
 
@@ -233,7 +237,6 @@ class ColabManager:
                     line, buf = buf.split("\n", 1)
                     self._inspect_for_auth(line)
                     self.logs.emit(line)
-                # Flush interactive prompts that do not end with a newline (e.g. input("Press Enter..."))
                 if buf and ("Press Enter" in buf or "granted access" in buf):
                     self._inspect_for_auth(buf)
                     self.logs.emit(buf)
@@ -244,12 +247,16 @@ class ColabManager:
             self._active_proc = None
             self._pending_auth = None
 
-    async def start_tunnel(self, bind_all: bool = False) -> bool:
+    async def start_tunnel(self, mode: str = "auto", bind_all: bool = False) -> bool:
         cfg = self.cfg
+        resolved_mode = mode
+        if resolved_mode == "auto":
+            resolved_mode = "relay" if cfg.relay_configured else "direct"
+
         if self._tunnel_proc and self._tunnel_proc.returncode is None:
-            if self._local_port_open(cfg.local_port):
+            if self._local_port_open(cfg.local_port) and self._tunnel_mode == resolved_mode:
                 self.logs.emit(
-                    f"[OK] 本地 {cfg.local_port} 隧道已在运行中。", level="ok"
+                    f"[OK] 本地 {cfg.local_port} 隧道已在运行中 ({resolved_mode})。", level="ok"
                 )
                 return True
             await self.stop_tunnel()
@@ -261,12 +268,22 @@ class ColabManager:
             )
             return True
 
-        cmd = [str(cfg.repo_root / "scripts" / "colab-tunnel.sh"), "--no-start"]
+        cmd = [
+            str(cfg.repo_root / "scripts" / "colab-tunnel.sh"),
+            "--no-start",
+            "--mode",
+            resolved_mode,
+        ]
         if bind_all:
             cmd.append("--bind-all")
-        self.logs.emit(
-            f"[INFO] 正在后台建立 SSH 复用隧道 (127.0.0.1:{cfg.local_port} -> Colab:{cfg.remote_port}) ..."
+
+        mode_label = (
+            f"SSH 私有高速中转 ({cfg.relay_ssh_host})"
+            if resolved_mode == "relay"
+            else "Colab 裸 SSH 直连"
         )
+        self.logs.emit(f"[INFO] 正在后台建立 8188 访问通道 [{mode_label}] ...")
+
         proc = await asyncio.create_subprocess_exec(
             *cmd,
             cwd=str(cfg.repo_root),
@@ -275,6 +292,9 @@ class ColabManager:
             start_new_session=True,
         )
         self._tunnel_proc = proc
+        self._tunnel_mode = resolved_mode
+        self._last_comfy_stats = None
+        self._last_comfy_probe_ts = 0.0
 
         async def _pump() -> None:
             assert proc.stdout is not None
@@ -286,26 +306,27 @@ class ColabManager:
 
         self._tunnel_reader_task = asyncio.create_task(_pump())
 
-        for _ in range(25):
+        for _ in range(40):
             if proc.returncode is not None:
-                self.logs.emit("[ERROR] SSH 隧道意外退出，请检查上方日志。", level="error")
+                self.logs.emit("[ERROR] SSH 通道意外退出，请检查上方日志。", level="error")
                 return False
             if self._local_port_open(cfg.local_port):
                 self.logs.emit(
-                    f"[OK] SSH 隧道就绪！浏览器可打开 http://127.0.0.1:{cfg.local_port}",
+                    f"[OK] 通道就绪 [{mode_label}]！浏览器可打开 http://127.0.0.1:{cfg.local_port}",
                     level="ok",
                 )
                 return True
             await asyncio.sleep(0.5)
 
-        self.logs.emit("[WARN] 隧道已拉起但端口探测超时，请稍后刷新状态。", level="warn")
+        self.logs.emit("[WARN] 通道已拉起但端口探测超时，请稍后刷新状态。", level="warn")
         return False
 
     async def stop_tunnel(self) -> None:
         proc = self._tunnel_proc
         self._tunnel_proc = None
+        self._last_comfy_stats = None
         if proc and proc.returncode is None:
-            self.logs.emit("[INFO] 正在关闭托管的本地 SSH 隧道...")
+            self.logs.emit("[INFO] 正在关闭托管的本地 SSH 通道...")
             try:
                 os.killpg(proc.pid, signal.SIGTERM)
             except ProcessLookupError:
@@ -352,6 +373,7 @@ class ColabManager:
                 finally:
                     task_state.finished_at = now_hms()
                     self._pending_auth = None
+                    self._usage_cache["ts"] = 0.0
 
             self._active_bg = asyncio.create_task(_runner())
             return task_state
@@ -377,6 +399,7 @@ class ColabManager:
         models: list[str],
         use_drive: bool,
         verbose: bool,
+        tunnel_mode: str = "auto",
     ) -> TaskState:
         cfg = self.cfg
 
@@ -403,8 +426,8 @@ class ColabManager:
             if rc != 0:
                 return rc
 
-            self.logs.emit("--- 步骤 3/3：建立本地 8188 SSH 复用隧道 ---", level="info")
-            ok = await self.start_tunnel()
+            self.logs.emit("--- 步骤 3/3：建立本地 8188 访问通道 ---", level="info")
+            ok = await self.start_tunnel(mode=tunnel_mode)
             return 0 if ok else 1
 
         return await self.launch_job("start_pipeline", _run)
@@ -450,36 +473,50 @@ class ColabManager:
 
     async def get_status(self, deep: bool = False) -> dict[str, Any]:
         cfg = self.cfg
-        usage_rc, usage_out = await self._run_capture(["colab", "usage"], timeout=12.0)
+        now = time.time()
+
+        # Cache `colab usage` for 15s unless deep refresh requested
+        if deep or (now - self._usage_cache["ts"] > 15.0):
+            usage_rc, usage_out = await self._run_capture(["colab", "usage"], timeout=12.0)
+            if usage_rc == 0:
+                balance = rate = active_assignments = None
+                m = re.search(r"Current balance:\s*([0-9.]+)", usage_out)
+                if m:
+                    balance = float(m.group(1))
+                m = re.search(r"Usage rate:\s*([0-9.]+/hr)", usage_out)
+                if m:
+                    rate = m.group(1)
+                m = re.search(r"Active assignments:\s*(\d+)", usage_out)
+                if m:
+                    active_assignments = int(m.group(1))
+                self._usage_cache = {
+                    "ts": now,
+                    "balance": balance,
+                    "rate": rate,
+                    "active_assignments": active_assignments,
+                }
+
         status_rc, _ = await self._run_capture(
             ["colab", "status", "-s", cfg.colab_session], timeout=10.0
         )
         session_active = status_rc == 0
-
-        balance = None
-        rate = None
-        active_assignments = None
-        if usage_rc == 0:
-            m = re.search(r"Current balance:\s*([0-9.]+)", usage_out)
-            if m:
-                balance = float(m.group(1))
-            m = re.search(r"Usage rate:\s*([0-9.]+/hr)", usage_out)
-            if m:
-                rate = m.group(1)
-            m = re.search(r"Active assignments:\s*(\d+)", usage_out)
-            if m:
-                active_assignments = int(m.group(1))
 
         tunnel_managed = (
             self._tunnel_proc is not None and self._tunnel_proc.returncode is None
         )
         port_open = self._local_port_open(cfg.local_port)
 
-        comfy_stats = None
-        if port_open:
+        # Only probe 8188/api/system_stats at most every 15s (or on deep refresh) to avoid saturating direct tunnels
+        comfy_stats = self._last_comfy_stats
+        if not port_open:
+            comfy_stats = None
+            self._last_comfy_stats = None
+        elif deep or self._last_comfy_stats is None or (now - self._last_comfy_probe_ts > 15.0):
             comfy_stats = await asyncio.to_thread(
                 self._probe_comfy_stats, cfg.local_port
             )
+            self._last_comfy_stats = comfy_stats
+            self._last_comfy_probe_ts = now
 
         gpu_info: dict[str, Any] | None = None
         if comfy_stats and comfy_stats.get("devices"):
@@ -506,12 +543,13 @@ class ColabManager:
             "session_name": cfg.colab_session,
             "session_active": session_active,
             "usage": {
-                "balance": balance,
-                "rate": rate,
-                "active_assignments": active_assignments,
+                "balance": self._usage_cache["balance"],
+                "rate": self._usage_cache["rate"],
+                "active_assignments": self._usage_cache["active_assignments"],
             },
             "tunnel": {
                 "managed": tunnel_managed,
+                "mode": self._tunnel_mode if tunnel_managed else ("relay" if cfg.relay_configured else "direct"),
                 "port_open": port_open,
                 "local_port": cfg.local_port,
                 "url": f"http://127.0.0.1:{cfg.local_port}",

@@ -39,6 +39,7 @@ cmd_start() {
   local open_tunnel="true"
   local bind_all="false"
   local no_manager="false"
+  local tunnel_mode="auto"
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -49,6 +50,7 @@ cmd_start() {
       --no-drive)   use_drive="false"; shift ;;
       --no-manager) no_manager="true"; shift ;;
       --no-tunnel)  open_tunnel="false"; shift ;;
+      --mode)       tunnel_mode="$2"; shift 2 ;;
       --bind-all)   bind_all="true"; shift ;;
       -v|--verbose) verbose="true"; shift ;;
       -h|--help)
@@ -63,6 +65,7 @@ cmd_start() {
   --no-drive        关闭 Google Drive 挂载
   --no-manager      跳过安装 ComfyUI-Manager
   --no-tunnel       只启动远端 ComfyUI，不在前台阻塞开启 8188 隧道
+  --mode <MODE>     隧道模式: auto | relay | direct (默认 auto)
   --bind-all        隧道监听 0.0.0.0
   -v, --verbose     显示 colab 开机详细日志（含 503 重试）
 EOF
@@ -89,7 +92,7 @@ EOF
   "${SCRIPTS_DIR}/colab-setup.sh" "${setup_args[@]}"
 
   if [[ "${open_tunnel}" == "true" ]]; then
-    local tunnel_args=()
+    local tunnel_args=(--mode "${tunnel_mode}")
     if [[ "${use_drive}" == "true" ]]; then
       tunnel_args+=(--drive)
     else

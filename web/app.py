@@ -17,12 +17,18 @@ manager = ColabManager()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    manager.logs.emit("[INFO] Colab ComfyUI 极简控制台后端已启动。", level="ok")
+    cfg = load_config()
+    mode_hint = (
+        f"SSH 私有高速中转 ({cfg.relay_ssh_host} -> 127.0.0.1:{cfg.relay_bind_port})"
+        if cfg.relay_configured
+        else "Colab 裸 SSH 直连"
+    )
+    manager.logs.emit(f"[INFO] Colab ComfyUI 控制台已启动，默认通道: {mode_hint}", level="ok")
     yield
     await manager.shutdown()
 
 
-app = FastAPI(title="Colab ComfyUI Console", version="0.2.1", lifespan=lifespan)
+app = FastAPI(title="Colab ComfyUI Console", version="0.3.0", lifespan=lifespan)
 
 
 class StartRequest(BaseModel):
@@ -31,6 +37,7 @@ class StartRequest(BaseModel):
     models: list[str] = Field(default_factory=list)
     use_drive: bool = Field(default=True)
     verbose: bool = Field(default=False)
+    tunnel_mode: str = Field(default="auto")
 
 
 class StopRequest(BaseModel):
@@ -44,6 +51,10 @@ class ModelsRequest(BaseModel):
     custom_url: str = Field(default="")
     custom_dir: str = Field(default="loras")
     custom_name: str = Field(default="")
+
+
+class TunnelRequest(BaseModel):
+    mode: str = Field(default="auto")
 
 
 @app.get("/")
@@ -63,6 +74,9 @@ async def get_config() -> dict[str, Any]:
         "ui_port": cfg.ui_port,
         "use_google_drive": cfg.use_google_drive,
         "drive_base_dir": cfg.drive_base_dir,
+        "relay_configured": cfg.relay_configured,
+        "relay_ssh_host": cfg.relay_ssh_host,
+        "relay_bind_port": cfg.relay_bind_port,
         "gpu_options": [
             {"id": "L4", "label": "L4 (24GB · 性价比主力)", "gpu": "L4", "high_mem": False},
             {"id": "T4_HM", "label": "T4 + 高内存 (16GB · 最易分到)", "gpu": "T4", "high_mem": True},
@@ -87,6 +101,7 @@ async def start_pipeline(req: StartRequest) -> dict[str, Any]:
             models=req.models,
             use_drive=req.use_drive,
             verbose=req.verbose,
+            tunnel_mode=req.tunnel_mode,
         )
         return {"ok": True, "task": task.to_dict()}
     except RuntimeError as exc:
@@ -121,8 +136,9 @@ async def download_models(req: ModelsRequest) -> dict[str, Any]:
 
 
 @app.post("/api/tunnel/start")
-async def start_tunnel() -> dict[str, Any]:
-    ok = await manager.start_tunnel()
+async def start_tunnel(req: TunnelRequest | None = None) -> dict[str, Any]:
+    mode = req.mode if req else "auto"
+    ok = await manager.start_tunnel(mode=mode)
     return {"ok": ok}
 
 

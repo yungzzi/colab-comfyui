@@ -78,6 +78,31 @@ colab-comfyui/
 
 ---
 
+## 进阶：配置 SSH 私有高速中转（彻底摆脱 Colab WebSocket 限速）
+
+`colab ssh` 默认通过 Google WebSocket 网关转发，带宽约几十 KB/s；若你拥有一台海外 VPS（如香港节点），可复用其已有的 `22` 端口做**零公网暴露的纯内网反向中转**，加载 ComfyUI 只需 1~2 秒：
+
+1. 在本地生成一把**专用中转密钥**（绝不上传主私钥）：
+   ```bash
+   ssh-keygen -t ed25519 -N "" -C "colab-comfyui-relay" -f ~/.ssh/id_ed25519_colab_relay
+   ```
+2. 将公钥加权限锁后追加到中转 VPS 的 `~/.ssh/authorized_keys`（禁止 Shell 登录、禁止执行命令、仅允许绑定 `127.0.0.1:18188`）：
+   ```text
+   restrict,port-forwarding,permitlisten="127.0.0.1:18188",command="/bin/false" ssh-ed25519 AAAA... colab-comfyui-relay
+   ```
+3. 在本地 `.env`（已被 `.gitignore` 忽略）填写：
+   ```bash
+   RELAY_SSH_HOST="azure"
+   RELAY_REMOTE_HOST="YOUR_VPS_IP"
+   RELAY_REMOTE_USER="YOUR_USER"
+   RELAY_REMOTE_PORT="22"
+   RELAY_BIND_PORT="18188"
+   RELAY_KEY_PATH="~/.ssh/id_ed25519_colab_relay"
+   ```
+4. 重启 `./comfy ui` 或执行 `./comfy start`，即自动启用高速私有中转通道。
+
+---
+
 ## 常见问题
 
 * **L4 申请遇到 503 缺货**：控制台默认开启详细日志，可直接看到 503 重试；如暂时缺货可切换 `T4 + 高内存` 或 `A100`。
