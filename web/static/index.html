@@ -6,21 +6,29 @@
   <title>Colab ComfyUI 控制台</title>
   <style>
     :root {
-      --bg: #0b0f17;
-      --panel: #131a26;
-      --panel-2: #182131;
-      --border: #253147;
-      --text: #e6edf7;
-      --muted: #8b9bb4;
-      --accent: #3b82f6;
-      --accent-hover: #2563eb;
-      --green: #10b981;
-      --green-bg: rgba(16, 185, 129, 0.14);
-      --red: #ef4444;
-      --red-bg: rgba(239, 68, 68, 0.14);
-      --yellow: #f59e0b;
-      --yellow-bg: rgba(245, 158, 11, 0.14);
-      --radius: 12px;
+      --bg: #f4f6fb;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-secondary: #475569;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --green: #059669;
+      --green-hover: #047857;
+      --green-bg: #ecfdf5;
+      --green-border: #a7f3d0;
+      --red: #dc2626;
+      --red-bg: #fef2f2;
+      --red-border: #fecaca;
+      --amber: #b45309;
+      --amber-bg: #fffbeb;
+      --amber-border: #fde68a;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 4px 14px rgba(15, 23, 42, 0.03);
+      --radius: 14px;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -32,45 +40,64 @@
       display: flex;
       flex-direction: column;
     }
+
     header {
-      background: var(--panel);
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(8px);
       border-bottom: 1px solid var(--border);
-      padding: 14px 22px;
+      padding: 14px 24px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
     }
     .brand {
       display: flex;
       align-items: center;
       gap: 12px;
     }
+    .logo-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #2563eb, #38bdf8);
+      color: #fff;
+      font-weight: 700;
+      font-size: 14px;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.25);
+    }
     .brand h1 {
-      font-size: 17px;
-      font-weight: 600;
-      letter-spacing: 0.2px;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+      letter-spacing: -0.2px;
     }
     .metrics {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       font-size: 13px;
     }
     .pill {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 5px 11px;
+      padding: 5px 12px;
       border-radius: 999px;
-      background: var(--panel-2);
+      background: var(--surface-soft);
       border: 1px solid var(--border);
-      color: var(--muted);
+      color: var(--text-secondary);
+      font-weight: 500;
     }
-    .pill.ok { color: var(--green); background: var(--green-bg); border-color: rgba(16,185,129,0.35); }
-    .pill.warn { color: var(--yellow); background: var(--yellow-bg); border-color: rgba(245,158,11,0.35); }
+    .pill.ok { color: var(--green); background: var(--green-bg); border-color: var(--green-border); }
+    .pill.warn { color: var(--amber); background: var(--amber-bg); border-color: var(--amber-border); }
     .pill.off { color: var(--muted); }
     .dot {
       width: 8px; height: 8px; border-radius: 50%; background: currentColor;
@@ -80,25 +107,26 @@
       align-items: center;
       gap: 10px;
     }
+
     button, a.btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 6px;
-      border: 1px solid var(--border);
-      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
       padding: 8px 14px;
       font-size: 13px;
       font-weight: 500;
       cursor: pointer;
       color: var(--text);
-      background: var(--panel-2);
+      background: var(--surface);
       text-decoration: none;
       transition: all 0.15s ease;
     }
     button:hover:not(:disabled), a.btn:hover:not(.disabled) {
-      border-color: #3a4b6b;
-      background: #1f2b40;
+      background: var(--surface-soft);
+      border-color: #94a3b8;
     }
     button:disabled, a.btn.disabled {
       opacity: 0.45;
@@ -109,6 +137,7 @@
       background: var(--accent);
       border-color: var(--accent);
       color: #fff;
+      box-shadow: 0 1px 2px rgba(37, 99, 235, 0.2);
     }
     .btn-primary:hover:not(:disabled) {
       background: var(--accent-hover);
@@ -117,34 +146,45 @@
     .btn-green {
       background: var(--green);
       border-color: var(--green);
-      color: #052e1f;
+      color: #fff;
       font-weight: 600;
+      box-shadow: 0 1px 2px rgba(5, 150, 105, 0.22);
     }
     .btn-green:hover:not(.disabled) {
-      filter: brightness(1.08);
-      background: var(--green);
+      background: var(--green-hover);
+      border-color: var(--green-hover);
     }
     .btn-danger {
       background: var(--red-bg);
-      border-color: rgba(239, 68, 68, 0.5);
-      color: #fca5a5;
+      border-color: var(--red-border);
+      color: var(--red);
     }
     .btn-danger:hover:not(:disabled) {
       background: var(--red);
       border-color: var(--red);
       color: #fff;
     }
-    .btn-sm { padding: 5px 10px; font-size: 12px; }
+    .btn-amber {
+      background: #f59e0b;
+      border-color: #d97706;
+      color: #fff;
+      font-weight: 600;
+    }
+    .btn-amber:hover:not(:disabled) {
+      background: #d97706;
+      border-color: #b45309;
+    }
+    .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 7px; }
 
     main {
       flex: 1;
       display: grid;
-      grid-template-columns: 410px 1fr;
-      gap: 16px;
-      padding: 16px 22px;
+      grid-template-columns: 420px 1fr;
+      gap: 18px;
+      padding: 18px 24px 24px;
       min-height: 0;
     }
-    @media (max-width: 960px) {
+    @media (max-width: 980px) {
       main { grid-template-columns: 1fr; }
     }
     .col-left {
@@ -153,15 +193,17 @@
       gap: 16px;
     }
     .card {
-      background: var(--panel);
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 16px;
+      padding: 18px;
+      box-shadow: var(--shadow);
     }
     .card-title {
       font-size: 14px;
-      font-weight: 600;
-      margin-bottom: 12px;
+      font-weight: 650;
+      color: var(--text);
+      margin-bottom: 14px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -170,21 +212,24 @@
     .field label {
       display: block;
       font-size: 12px;
+      font-weight: 500;
       color: var(--muted);
       margin-bottom: 6px;
     }
     select, input[type="text"] {
       width: 100%;
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg);
+      padding: 8px 11px;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
       color: var(--text);
       font-size: 13px;
       outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
     select:focus, input[type="text"]:focus {
       border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
     }
     .model-list {
       display: flex;
@@ -194,75 +239,119 @@
     .check-item {
       display: flex;
       align-items: flex-start;
-      gap: 8px;
-      padding: 8px 10px;
-      border-radius: 8px;
-      background: var(--panel-2);
-      border: 1px solid transparent;
+      gap: 10px;
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
       cursor: pointer;
       font-size: 13px;
+      transition: border-color 0.15s ease, background 0.15s ease;
     }
-    .check-item:hover { border-color: var(--border); }
+    .check-item:hover {
+      border-color: #93c5fd;
+      background: var(--accent-soft);
+    }
     .check-item input { margin-top: 3px; accent-color: var(--accent); }
-    .check-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .check-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
 
     .toggles {
       display: flex;
       flex-direction: column;
       gap: 8px;
-      margin: 12px 0;
+      margin: 12px 0 14px;
+      padding: 10px 12px;
+      background: var(--surface-soft);
+      border-radius: 10px;
+      border: 1px solid var(--border);
     }
     .toggle-row {
       display: flex;
       align-items: center;
       gap: 8px;
       font-size: 13px;
+      color: var(--text);
       cursor: pointer;
     }
     .toggle-row input { accent-color: var(--accent); }
-    .hint { font-size: 11px; color: var(--muted); margin-top: 4px; line-height: 1.5; }
+    .hint { font-size: 11.5px; color: var(--muted); margin-top: 2px; line-height: 1.5; word-break: break-all; }
     .row-btns {
       display: flex;
       gap: 8px;
       flex-wrap: wrap;
     }
     .row-btns .grow { flex: 1; }
-
-    .log-card {
-      display: flex;
-      flex-direction: column;
-      height: calc(100vh - 108px);
-      min-height: 440px;
-    }
-    .log-box {
-      flex: 1;
-      background: #070a10;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 12px;
-      overflow-y: auto;
-      font-family: var(--mono);
-      font-size: 12.5px;
-      line-height: 1.55;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-    .log-line { margin-bottom: 2px; }
-    .log-ts { color: #52637d; margin-right: 8px; user-select: none; }
-    .lvl-ok { color: #34d399; }
-    .lvl-warn { color: #fbbf24; }
-    .lvl-error { color: #f87171; }
-    .lvl-info { color: #cbd5e1; }
     .grid-2 {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 8px;
+    }
+
+    .right-col {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-height: 0;
+    }
+    .auth-banner {
+      display: none;
+      background: var(--amber-bg);
+      border: 1px solid var(--amber-border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      box-shadow: var(--shadow);
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .auth-banner.visible { display: flex; }
+    .auth-text {
+      font-size: 13px;
+      color: #78350f;
+      line-height: 1.5;
+      flex: 1;
+      min-width: 240px;
+    }
+    .auth-text strong { color: #92400e; display: block; margin-bottom: 2px; }
+
+    .log-card {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      height: calc(100vh - 116px);
+      min-height: 460px;
+    }
+    .log-box {
+      flex: 1;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      overflow-y: auto;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: #1e293b;
+    }
+    .log-line { margin-bottom: 2px; }
+    .log-ts { color: #94a3b8; margin-right: 8px; user-select: none; }
+    .lvl-ok { color: #047857; font-weight: 500; }
+    .lvl-warn { color: #b45309; }
+    .lvl-error { color: #dc2626; font-weight: 500; }
+    .lvl-info { color: #334155; }
+    .log-box a {
+      color: var(--accent);
+      text-decoration: underline;
     }
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
+      <div class="logo-mark">C</div>
       <h1>Colab ComfyUI 控制台</h1>
       <span id="sessionPill" class="pill off"><span class="dot"></span>检测中...</span>
     </div>
@@ -284,7 +373,7 @@
       <section class="card">
         <div class="card-title">
           <span>一键启动全流程</span>
-          <button class="btn-sm" onclick="refreshStatus(true)">刷新状态</button>
+          <button class="btn-sm" onclick="refreshStatus(true)">深度刷新</button>
         </div>
 
         <div class="field">
@@ -303,8 +392,8 @@
             <span>成品与工作流直写 Google Drive（0秒关机等待）</span>
           </label>
           <label class="toggle-row">
-            <input type="checkbox" id="verboseLog" checked />
-            <span>显示开机详细日志（便于观察 503 重试）</span>
+            <input type="checkbox" id="verboseLog" />
+            <span>开机详细调试日志（仅在排查 503 时勾选）</span>
           </label>
           <div id="driveHint" class="hint"></div>
         </div>
@@ -350,24 +439,37 @@
       </section>
     </div>
 
-    <section class="card log-card">
-      <div class="card-title">
-        <span>实时终端日志</span>
+    <div class="right-col">
+      <div id="authBanner" class="auth-banner">
+        <div class="auth-text">
+          <strong>需要完成 Google Drive 授权</strong>
+          <span id="authMsg">请先点击右侧按钮打开授权页并允许访问，随后点击「我已完成授权，继续执行」。</span>
+        </div>
         <div class="row-btns">
-          <label class="toggle-row" style="font-size:12px; color:var(--muted);">
-            <input type="checkbox" id="autoScroll" checked /> 自动滚底
-          </label>
-          <button class="btn-sm" onclick="copyLogs()">复制</button>
-          <button class="btn-sm" onclick="clearLogs()">清空</button>
+          <a id="authUrlBtn" class="btn btn-primary" href="#" target="_blank" rel="noopener">1. 打开授权页 ↗</a>
+          <button id="authConfirmBtn" class="btn-amber" onclick="confirmDriveAuth()">2. 我已完成授权，继续执行</button>
         </div>
       </div>
-      <div id="logBox" class="log-box"></div>
-    </section>
+
+      <section class="card log-card">
+        <div class="card-title">
+          <span>实时终端日志</span>
+          <div class="row-btns">
+            <label class="toggle-row" style="font-size:12px; color:var(--muted);">
+              <input type="checkbox" id="autoScroll" checked /> 自动滚底
+            </label>
+            <button class="btn-sm" onclick="copyLogs()">复制</button>
+            <button class="btn-sm" onclick="clearLogs()">清空</button>
+          </div>
+        </div>
+        <div id="logBox" class="log-box"></div>
+      </section>
+    </div>
   </main>
 
   <script>
     let appConfig = null;
-    let currentStatus = null;
+    const URL_RE = /(https?:\/\/[^\s"'<>]+)/g;
 
     async function api(path, opts = {}) {
       const res = await fetch(path, {
@@ -388,16 +490,33 @@
       const ts = document.createElement("span");
       ts.className = "log-ts";
       ts.textContent = entry.ts || "";
-      const txt = document.createElement("span");
-      txt.textContent = entry.text || "";
       div.appendChild(ts);
-      div.appendChild(txt);
+
+      const text = entry.text || "";
+      const parts = text.split(URL_RE);
+      for (const part of parts) {
+        if (/^https?:\/\//.test(part)) {
+          const a = document.createElement("a");
+          a.href = part;
+          a.target = "_blank";
+          a.rel = "noopener";
+          a.textContent = part;
+          div.appendChild(a);
+        } else {
+          div.appendChild(document.createTextNode(part));
+        }
+      }
+
       box.appendChild(div);
       if (box.children.length > 1000) {
         box.removeChild(box.firstChild);
       }
       if (document.getElementById("autoScroll").checked) {
         box.scrollTop = box.scrollHeight;
+      }
+
+      if (text.includes("accounts.google.com/o/oauth2") || text.includes("Press Enter")) {
+        refreshStatus(false);
       }
     }
 
@@ -407,9 +526,6 @@
         try {
           appendLog(JSON.parse(ev.data));
         } catch {}
-      };
-      es.onerror = () => {
-        // Browser EventSource automatically reconnects
       };
     }
 
@@ -436,7 +552,7 @@
         label.innerHTML = `
           <input type="checkbox" name="modelPreset" value="${preset.name}" ${checked} />
           <div>
-            <div><strong>${preset.name}</strong> (${preset.files.length} 个文件)</div>
+            <div><strong>${preset.name}</strong> <span style="color:var(--muted);font-size:12px;">(${preset.files.length} 个文件)</span></div>
             <div class="check-sub">${preset.description}</div>
           </div>
         `;
@@ -459,7 +575,6 @@
     async function refreshStatus(deep = false) {
       try {
         const st = await api(`/api/status?deep=${deep ? "true" : "false"}`);
-        currentStatus = st;
         renderStatus(st);
         if (deep && st.remote_detail && st.remote_detail.raw) {
           appendLog({ ts: new Date().toTimeString().slice(0, 8), level: "info", text: st.remote_detail.raw });
@@ -507,6 +622,21 @@
         taskPill.style.display = "none";
       }
 
+      const authBanner = document.getElementById("authBanner");
+      if (st.pending_auth && taskRunning) {
+        authBanner.classList.add("visible");
+        document.getElementById("authMsg").textContent = st.pending_auth.message || "";
+        const urlBtn = document.getElementById("authUrlBtn");
+        if (st.pending_auth.url) {
+          urlBtn.href = st.pending_auth.url;
+          urlBtn.style.display = "inline-flex";
+        } else {
+          urlBtn.style.display = "none";
+        }
+      } else {
+        authBanner.classList.remove("visible");
+      }
+
       document.getElementById("startBtn").disabled = taskRunning;
       document.getElementById("cancelBtn").disabled = !taskRunning;
       document.getElementById("stopBtn").disabled = taskRunning;
@@ -516,6 +646,19 @@
         openBtn.classList.remove("disabled");
       } else {
         openBtn.classList.add("disabled");
+      }
+    }
+
+    async function confirmDriveAuth() {
+      const btn = document.getElementById("authConfirmBtn");
+      btn.disabled = true;
+      try {
+        await api("/api/task/confirm-auth", { method: "POST" });
+        await refreshStatus(false);
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        btn.disabled = false;
       }
     }
 
@@ -616,7 +759,7 @@
       connectLogs();
       await loadConfig();
       await refreshStatus(false);
-      setInterval(() => refreshStatus(false), 6000);
+      setInterval(() => refreshStatus(false), 4000);
     })();
   </script>
 </body>

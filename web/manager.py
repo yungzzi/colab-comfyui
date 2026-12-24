@@ -15,7 +15,10 @@ from typing import Any, AsyncIterator
 
 from .config import AppConfig, load_config
 
+os.environ["PATH"] = f"{os.path.expanduser('~/.local/bin')}:{os.environ.get('PATH', '')}"
+
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
+AUTH_URL_RE = re.compile(r"https://accounts\.google\.com/o/oauth2/[^\s\"'<>]+")
 
 
 def strip_ansi(text: str) -> str:
@@ -42,9 +45,9 @@ class LogBus:
         inferred = level
         if "[ERROR]" in cleaned or "Error:" in cleaned or "Traceback" in cleaned:
             inferred = "error"
-        elif "[WARN]" in cleaned or "WARNING" in cleaned or "503" in cleaned:
+        elif "[WARN]" in cleaned or "WARNING" in cleaned or "503" in cleaned or "REQUIRED:" in cleaned:
             inferred = "warn"
-        elif "[OK]" in cleaned or "Session READY" in cleaned or "启动成功" in cleaned:
+        elif "[OK]" in cleaned or "Session READY" in cleaned or "启动成功" in cleaned or "Mounted" in cleaned:
             inferred = "ok"
         entry = {
             "seq": self._seq,
@@ -100,9 +103,6 @@ class TaskState:
         }
 
 
-os.environ["PATH"] = f"{os.path.expanduser('~/.local/bin')}:{os.environ.get('PATH', '')}"
-
-
 class ColabManager:
     def __init__(self) -> None:
         self.logs = LogBus()
@@ -111,6 +111,9 @@ class ColabManager:
         self._active_bg: asyncio.Task[None] | None = None
         self._active_proc: asyncio.subprocess.Process | None = None
         self._cancel_requested = False
+
+        # Interactive Drive OAuth state when colab drivemount prompts for browser auth + Enter
+        self._pending_auth: dict[str, str] | None = None
 
         self._tunnel_proc: asyncio.subprocess.Process | None = None
         self._tunnel_reader_task: asyncio.Task[None] | None = None
@@ -124,6 +127,40 @@ class ColabManager:
 
     def is_task_running(self) -> bool:
         return self._active_task is not None and self._active_task.status == "running"
+
+    def _inspect_for_auth(self, line: str) -> None:
+        m = AUTH_URL_RE.search(line)
+        if m:
+            url = m.group(0).rstrip(".,;)")
+            self._pending_auth = {
+                "url": url,
+                "message": "Google Drive 挂载需要授权：请先打开授权页点允许，再点击「我已完成授权，继续执行」。",
+                "waiting_enter": "false",
+            }
+        if "Press Enter" in line or "granted access" in line:
+            if self._pending_auth is None:
+                self._pending_auth = {
+                    "url": "",
+                    "message": "检测到终端等待回车确认，请在授权完成后点击「我已完成授权，继续执行」。",
+                    "waiting_enter": "true",
+                }
+            else:
+                self._pending_auth["waiting_enter"] = "true"
+
+    async def confirm_auth(self) -> bool:
+        proc = self._active_proc
+        if proc is None or proc.returncode is not None or proc.stdin is None:
+            self._pending_auth = None
+            return False
+        try:
+            proc.stdin.write(b"\n")
+            await proc.stdin.drain()
+            self._pending_auth = None
+            self.logs.emit("[OK] 已向挂载进程发送回车确认，正在继续挂载 Google Drive...", level="ok")
+            return True
+        except Exception as exc:
+            self.logs.emit(f"[ERROR] 发送确认信号失败: {exc}", level="error")
+            return False
 
     def _local_port_open(self, port: int) -> bool:
         try:
@@ -164,25 +201,48 @@ class ColabManager:
             return 130
         self.logs.emit(f"--- {label} ---", level="info")
         self.logs.emit(f"$ {' '.join(cmd)}", level="info")
+
+        env = os.environ.copy()
+        # Prevent Python webbrowser/gio from failing loudly inside headless WSL; URL is surfaced in UI
+        env["BROWSER"] = "/bin/true"
+        env["PYTHONUNBUFFERED"] = "1"
+
         proc = await asyncio.create_subprocess_exec(
             *cmd,
             cwd=str(self.cfg.repo_root),
+            stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
+            env=env,
             start_new_session=True,
         )
         self._active_proc = proc
+        self._pending_auth = None
         try:
             assert proc.stdout is not None
+            buf = ""
             while True:
-                line = await proc.stdout.readline()
-                if not line:
+                chunk = await proc.stdout.read(1024)
+                if not chunk:
+                    if buf.strip():
+                        self._inspect_for_auth(buf)
+                        self.logs.emit(buf)
                     break
-                self.logs.emit(line.decode("utf-8", errors="replace"))
+                buf += chunk.decode("utf-8", errors="replace")
+                while "\n" in buf:
+                    line, buf = buf.split("\n", 1)
+                    self._inspect_for_auth(line)
+                    self.logs.emit(line)
+                # Flush interactive prompts that do not end with a newline (e.g. input("Press Enter..."))
+                if buf and ("Press Enter" in buf or "granted access" in buf):
+                    self._inspect_for_auth(buf)
+                    self.logs.emit(buf)
+                    buf = ""
             rc = await proc.wait()
             return rc
         finally:
             self._active_proc = None
+            self._pending_auth = None
 
     async def start_tunnel(self, bind_all: bool = False) -> bool:
         cfg = self.cfg
@@ -291,6 +351,7 @@ class ColabManager:
                     self.logs.emit(f"[ERROR] 任务异常: {exc}", level="error")
                 finally:
                     task_state.finished_at = now_hms()
+                    self._pending_auth = None
 
             self._active_bg = asyncio.create_task(_runner())
             return task_state
@@ -299,6 +360,7 @@ class ColabManager:
         if not self.is_task_running():
             return False
         self._cancel_requested = True
+        self._pending_auth = None
         proc = self._active_proc
         if proc and proc.returncode is None:
             self.logs.emit("[WARN] 正在中止当前运行中的子进程...", level="warn")
@@ -457,6 +519,7 @@ class ColabManager:
             "comfy_ready": comfy_stats is not None,
             "gpu": gpu_info,
             "task": self.current_task_dict(),
+            "pending_auth": self._pending_auth,
             "remote_detail": remote_detail,
         }
 

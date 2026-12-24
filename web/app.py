@@ -22,7 +22,7 @@ async def lifespan(_app: FastAPI):
     await manager.shutdown()
 
 
-app = FastAPI(title="Colab ComfyUI Console", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="Colab ComfyUI Console", version="0.2.1", lifespan=lifespan)
 
 
 class StartRequest(BaseModel):
@@ -30,7 +30,7 @@ class StartRequest(BaseModel):
     high_mem: bool = Field(default=False)
     models: list[str] = Field(default_factory=list)
     use_drive: bool = Field(default=True)
-    verbose: bool = Field(default=True)
+    verbose: bool = Field(default=False)
 
 
 class StopRequest(BaseModel):
@@ -136,6 +136,14 @@ async def stop_tunnel() -> dict[str, Any]:
 async def cancel_task() -> dict[str, Any]:
     cancelled = await manager.cancel_job()
     return {"ok": cancelled}
+
+
+@app.post("/api/task/confirm-auth")
+async def confirm_auth() -> dict[str, Any]:
+    ok = await manager.confirm_auth()
+    if not ok:
+        raise HTTPException(status_code=400, detail="当前没有等待授权确认的任务。")
+    return {"ok": True}
 
 
 @app.post("/api/logs/clear")
