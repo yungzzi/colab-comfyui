@@ -12,11 +12,12 @@ usage() {
   ./scripts/colab-models.sh --url <URL> --dir <models子目录> [--name <文件名>]
 
 说明:
-  在 Colab 机房高速下载模型到 ComfyUI/models/，支持断点续传与已存在跳过。
+  在 Colab 机房高速下载模型到 ComfyUI/models/（临时高速盘，不占 Google Drive 空间），
+  支持断点续传与已存在跳过。
 
 示例:
   ./scripts/colab-models.sh --list
-  ./scripts/colab-models.sh flux-dev
+  ./scripts/colab-models.sh flux-schnell
   ./scripts/colab-models.sh flux-dev wan22-5b
   ./scripts/colab-models.sh --url https://huggingface.co/.../my_lora.safetensors --dir loras
 EOF
@@ -94,14 +95,13 @@ else
   REMOTE_ARGS+=("${PRESETS[@]}")
 fi
 
-# Safely escape arguments for remote execution
 ESCAPED_ARGS=""
 for arg in "${REMOTE_ARGS[@]}"; do
   ESCAPED_ARGS+=" $(printf '%q' "$arg")"
 done
 
 log_info "正在 Colab 上执行模型下载 ..."
-printf '%s' "${HF_TOKEN}" | ssh "${COLAB_SSH_HOST}" \
+printf '%s' "${HF_TOKEN}" | colab_ssh \
   "HF_TOKEN=\$(cat) REMOTE_COMFY_DIR='${REMOTE_COMFY_DIR}' MODELS_CONF='${REMOTE_SCRIPTS_DIR}/config/models.conf' bash '${REMOTE_SCRIPTS_DIR}/remote/download_models.sh'${ESCAPED_ARGS}"
 
 log_ok "模型下载任务完成。"

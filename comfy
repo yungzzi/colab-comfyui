@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPTS_DIR="${ROOT_DIR}/scripts"
+
+# shellcheck disable=SC1091
+source "${SCRIPTS_DIR}/common.sh"
+
+usage() {
+  cat <<'EOF'
+colab-comfyui 统一总控入口
+
+用法: ./comfy <子命令> [选项]
+
+常用子命令:
+  start [选项]     一条命令完成全流程：开机 -> 挂 Google Drive -> 装 ComfyUI -> 拉模型 -> 开 8188 隧道
+  stop [选项]      停止并释放 Colab 会话（停止计费）
+  status [选项]    查看活跃会话、Compute Units 余额、GPU/Drive/ComfyUI 状态
+  models [选项]    查看预设 (--list) 或在运行中追加下载模型/LoRA
+  tunnel [选项]    仅启动/重连 8188 端口转发隧道
+  sync [选项]      备用：通过 rsync 将临时盘成品拉回本地
+  ui [选项]        启动本地极简 Web 控制台 (默认 http://127.0.0.1:8787)
+  help             显示本帮助
+
+start 子命令示例:
+  ./comfy start --gpu T4 --high-mem --models flux-schnell
+  ./comfy start --gpu L4 --models flux-dev,wan22-5b --verbose
+  ./comfy start --gpu T4 --high-mem --models flux-schnell --no-drive --no-tunnel
+EOF
+}
+
+cmd_start() {
+  local gpu="${COLAB_GPU}"
+  local high_mem="${COLAB_HIGH_MEM}"
+  local models_csv=""
+  local use_drive="${USE_GOOGLE_DRIVE}"
+  local verbose="false"
+  local open_tunnel="true"
+  local bind_all="false"
+  local no_manager="false"
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --gpu)        gpu="$2"; shift 2 ;;
+      --high-mem)   high_mem="true"; shift ;;
+      --models)     models_csv="$2"; shift 2 ;;
+      --drive)      use_drive="true"; shift ;;
+      --no-drive)   use_drive="false"; shift ;;
+      --no-manager) no_manager="true"; shift ;;
+      --no-tunnel)  open_tunnel="false"; shift ;;
+      --bind-all)   bind_all="true"; shift ;;
+      -v|--verbose) verbose="true"; shift ;;
+      -h|--help)
+        cat <<'EOF'
+用法: ./comfy start [选项]
+
+选项:
+  --gpu <TYPE>      GPU 型号: L4 | T4 | A100 | H100 (默认读取 .env 或 L4)
+  --high-mem        申请高内存机型 (T4 推荐开启)
+  --models <P1,P2>  逗号分隔的模型预设 (如 flux-schnell 或 flux-dev,wan22-5b)
+  --drive           开启 Google Drive 成品直写 (默认)
+  --no-drive        关闭 Google Drive 挂载
+  --no-manager      跳过安装 ComfyUI-Manager
+  --no-tunnel       只启动远端 ComfyUI，不在前台阻塞开启 8188 隧道
+  --bind-all        隧道监听 0.0.0.0
+  -v, --verbose     显示 colab 开机详细日志（含 503 重试）
+EOF
+        exit 0 ;;
+      *)
+        log_err "start 未知参数: $1"; exit 1 ;;
+    esac
+  done
+
+  local up_args=(--gpu "${gpu}")
+  [[ "${high_mem}" == "true" ]] && up_args+=(--high-mem)
+  [[ "${verbose}" == "true" ]] && up_args+=(--verbose)
+  "${SCRIPTS_DIR}/colab-up.sh" "${up_args[@]}"
+
+  local setup_args=()
+  [[ -n "${models_csv}" ]] && setup_args+=(--models "${models_csv}")
+  if [[ "${use_drive}" == "true" ]]; then
+    setup_args+=(--drive)
+  else
+    setup_args+=(--no-drive)
+  fi
+  [[ "${no_manager}" == "true" ]] && setup_args+=(--no-manager)
+  [[ "${open_tunnel}" == "false" ]] && setup_args+=(--start)
+  "${SCRIPTS_DIR}/colab-setup.sh" "${setup_args[@]}"
+
+  if [[ "${open_tunnel}" == "true" ]]; then
+    local tunnel_args=()
+    if [[ "${use_drive}" == "true" ]]; then
+      tunnel_args+=(--drive)
+    else
+      tunnel_args+=(--no-drive)
+    fi
+    [[ "${bind_all}" == "true" ]] && tunnel_args+=(--bind-all)
+    # Run tunnel in subshell so Ctrl+C returns here and offers quick shutdown
+    local rc=0
+    "${SCRIPTS_DIR}/colab-tunnel.sh" "${tunnel_args[@]}" || rc=$?
+    echo ""
+    if [[ -t 0 ]]; then
+      read -r -p "隧道已断开。是否立即停止 Colab 会话释放 GPU？[y/N] " answer || true
+      if [[ "${answer}" =~ ^[Yy]$ ]]; then
+        "${SCRIPTS_DIR}/colab-down.sh"
+      else
+        log_info "会话仍在云端运行，随时可运行 ./comfy tunnel 重连或 ./comfy stop 关机。"
+      fi
+    fi
+    return "${rc}"
+  fi
+}
+
+SUBCMD="${1:-help}"
+if [[ $# -gt 0 ]]; then
+  shift
+fi
+
+case "${SUBCMD}" in
+  start)
+    cmd_start "$@" ;;
+  stop|down)
+    exec "${SCRIPTS_DIR}/colab-down.sh" "$@" ;;
+  status)
+    exec "${SCRIPTS_DIR}/colab-status.sh" "$@" ;;
+  models)
+    exec "${SCRIPTS_DIR}/colab-models.sh" "$@" ;;
+  tunnel)
+    exec "${SCRIPTS_DIR}/colab-tunnel.sh" "$@" ;;
+  sync)
+    exec "${SCRIPTS_DIR}/colab-sync.sh" "$@" ;;
+  ui)
+    if [[ -x "${SCRIPTS_DIR}/colab-ui.sh" ]]; then
+      exec "${SCRIPTS_DIR}/colab-ui.sh" "$@"
+    else
+      log_err "Web 控制台尚未安装（请切换到包含 feat/web-console 的版本）。"
+      exit 1
+    fi ;;
+  -h|--help|help)
+    usage ;;
+  *)
+    log_err "未知子命令: ${SUBCMD}"
+    usage
+    exit 1 ;;
+esac

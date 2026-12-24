@@ -14,12 +14,14 @@ usage() {
   --gpu <TYPE>      指定 GPU 型号: T4 | L4 | G4 | A100 | H100 (默认读取 .env 或 L4)
   --high-mem        申请高内存机型 (适用于 T4/A100/CPU，L4 会自动忽略)
   --session <NAME>  指定会话名称 (默认: dev，需与 ~/.ssh/config 中 -s 参数一致)
+  -v, --verbose     输出 colab CLI 详细日志（便于查看 503 重试状态）
   -h, --help        显示帮助
 EOF
 }
 
 GPU="${COLAB_GPU}"
 HIGH_MEM="${COLAB_HIGH_MEM}"
+VERBOSE="false"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -29,6 +31,8 @@ while [[ $# -gt 0 ]]; do
       HIGH_MEM="true"; shift ;;
     --session)
       COLAB_SESSION="$2"; shift 2 ;;
+    -v|--verbose)
+      VERBOSE="true"; shift ;;
     -h|--help)
       usage; exit 0 ;;
     *)
@@ -44,7 +48,14 @@ if session_is_active; then
   exit 0
 fi
 
-CMD=(colab new -s "${COLAB_SESSION}" --gpu "${GPU}")
+# Clear any stale ControlMaster socket from a previous terminated runtime
+close_ssh_master
+
+CMD=(colab)
+if [[ "${VERBOSE}" == "true" ]]; then
+  CMD+=(--logtostderr)
+fi
+CMD+=(new -s "${COLAB_SESSION}" --gpu "${GPU}")
 if [[ "${HIGH_MEM}" == "true" ]]; then
   CMD+=(--high-mem)
 fi
@@ -53,4 +64,4 @@ log_info "正在创建 Colab 会话 '${COLAB_SESSION}' (GPU=${GPU}, high_mem=${H
 "${CMD[@]}"
 
 log_ok "Colab 会话 '${COLAB_SESSION}' 启动完成！"
-log_info "下一步初始化环境与模型: ./scripts/colab-setup.sh --models flux-dev"
+log_info "下一步初始化环境与模型: ./scripts/colab-setup.sh --models flux-schnell"

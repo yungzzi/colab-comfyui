@@ -8,7 +8,7 @@ usage() {
   cat <<'EOF'
 用法: ./scripts/colab-status.sh [选项]
 
-查看当前 Colab 活跃会话、计算单元余额、远端 GPU/磁盘状态及 ComfyUI 运行状态。
+查看当前 Colab 活跃会话、计算单元余额、远端 GPU/磁盘/Drive 状态及 ComfyUI 运行状态。
 
 选项:
   --no-usage    跳过查询 Colab 计算单元余额
@@ -42,15 +42,22 @@ fi
 
 if session_is_active; then
   echo ""
-  log_info "=== 3. 远端 GPU / 磁盘 / ComfyUI 状态 (${COLAB_SSH_HOST}) ==="
-  ssh "${COLAB_SSH_HOST}" "
+  log_info "=== 3. 远端 GPU / 磁盘 / Drive / ComfyUI 状态 (${COLAB_SSH_HOST}) ==="
+  colab_ssh "
     echo '--- GPU ---'
     nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu --format=csv,noheader 2>/dev/null || echo '未检测到 GPU'
     echo '--- Disk (/content) ---'
     df -h /content | tail -n 1
+    echo '--- Google Drive ---'
+    if [ -d '${DRIVE_MOUNT_PATH}/MyDrive' ]; then
+      echo 'MOUNTED (${DRIVE_MOUNT_PATH}/MyDrive)'
+    else
+      echo 'NOT MOUNTED'
+    fi
     echo '--- ComfyUI (port ${REMOTE_PORT}) ---'
     if curl -fsS http://127.0.0.1:${REMOTE_PORT}/system_stats >/dev/null 2>&1; then
-      echo 'RUNNING (http://127.0.0.1:${REMOTE_PORT} 响应正常)'
+      OUT=\$(cat /content/comfyui.output_dir 2>/dev/null || echo '${REMOTE_COMFY_DIR}/output')
+      echo \"RUNNING (http://127.0.0.1:${REMOTE_PORT}, output=\${OUT})\"
     else
       echo 'STOPPED (端口 ${REMOTE_PORT} 未监听)'
     fi
