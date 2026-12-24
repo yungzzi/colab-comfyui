@@ -1,0 +1,10 @@
+[project]
+name = "colab-comfyui"
+version = "0.2.0"
+description = "CLI scripts and minimalist FastAPI Web Console for running ComfyUI on Google Colab GPUs via SSH port forwarding."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+]
