@@ -1,0 +1,11 @@
+# Local configuration and secrets
+.env
+
+# Generated images and videos
+outputs/*
+!outputs/.gitkeep
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
