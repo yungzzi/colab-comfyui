@@ -8,7 +8,8 @@ usage() {
   cat <<'EOF'
 用法: ./scripts/colab-sync.sh [选项]
 
-使用 rsync 将 Colab 中 ComfyUI 生成的成品拉回本地。
+备用拉取工具：使用 rsync 将 Colab 容器内 ComfyUI/output 成品拉回本地。
+(注：推荐开启 Google Drive 直写，无需通过限速的 SSH 隧道拉取大文件。)
 
 选项:
   --to-win        同步到 .env 中配置的 Windows 目录 (WINDOWS_OUTPUT_DIR)
@@ -36,7 +37,6 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Resolve relative path against repo root
 if [[ "${DEST_DIR}" != /* ]]; then
   DEST_DIR="${REPO_ROOT}/${DEST_DIR}"
 fi
@@ -44,9 +44,11 @@ fi
 require_cmd rsync
 ensure_session_active
 
+RSYNC_SSH="$(colab_rsync_ssh_cmd)"
+
 mkdir -p "${DEST_DIR}"
 log_info "正在拉取成品: ${COLAB_SSH_HOST}:${REMOTE_COMFY_DIR}/output/ -> ${DEST_DIR}/"
-rsync -avz --progress -e ssh \
+rsync -av --progress -e "${RSYNC_SSH}" \
   "${COLAB_SSH_HOST}:${REMOTE_COMFY_DIR}/output/" \
   "${DEST_DIR}/"
 
@@ -54,8 +56,8 @@ if [[ "${SYNC_WORKFLOWS}" == "true" ]]; then
   WF_DIR="${REPO_ROOT}/workflows"
   mkdir -p "${WF_DIR}"
   log_info "正在拉取云端工作流 JSON -> ${WF_DIR}/"
-  if ssh "${COLAB_SSH_HOST}" "test -d '${REMOTE_COMFY_DIR}/user/default/workflows'"; then
-    rsync -avz --progress -e ssh \
+  if colab_ssh "test -d '${REMOTE_COMFY_DIR}/user/default/workflows'"; then
+    rsync -av --progress -e "${RSYNC_SSH}" \
       "${COLAB_SSH_HOST}:${REMOTE_COMFY_DIR}/user/default/workflows/" \
       "${WF_DIR}/"
   else

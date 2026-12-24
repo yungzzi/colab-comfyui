@@ -8,10 +8,10 @@ usage() {
   cat <<'EOF'
 用法: ./scripts/colab-down.sh [选项]
 
-停止并释放 Colab 会话以停止消耗 Compute Units。
+停止并释放 Colab 会话以停止消耗 Compute Units，同时清理本地 SSH 复用 socket。
 
 选项:
-  --sync        关机前先自动拉取 ComfyUI/output 成品到本地
+  --sync        关机前先通过 rsync 拉取 ComfyUI/output 到本地（若已直写 Drive 则无需此项）
   --to-win      配合 --sync 使用，拉取到 WINDOWS_OUTPUT_DIR
   --all         停止所有活跃的 Colab 会话
   -h, --help    显示帮助
@@ -48,6 +48,9 @@ if [[ "${DO_SYNC}" == "true" ]]; then
     log_warn "会话 '${COLAB_SESSION}' 未运行，跳过同步。"
   fi
 fi
+
+# Close multiplexed SSH master before terminating the remote runtime
+close_ssh_master
 
 if [[ "${STOP_ALL}" == "true" ]]; then
   log_info "正在停止所有 Colab 会话 ..."
