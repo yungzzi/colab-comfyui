@@ -24,6 +24,15 @@ UI_PORT="${UI_PORT:-8787}"
 USE_GOOGLE_DRIVE="${USE_GOOGLE_DRIVE:-true}"
 DRIVE_MOUNT_PATH="${DRIVE_MOUNT_PATH:-/content/drive}"
 DRIVE_BASE_DIR="${DRIVE_BASE_DIR:-/content/drive/MyDrive/colab-comfyui}"
+
+RELAY_SSH_HOST="${RELAY_SSH_HOST:-}"
+RELAY_REMOTE_HOST="${RELAY_REMOTE_HOST:-}"
+RELAY_REMOTE_USER="${RELAY_REMOTE_USER:-}"
+RELAY_REMOTE_PORT="${RELAY_REMOTE_PORT:-22}"
+RELAY_BIND_PORT="${RELAY_BIND_PORT:-18188}"
+RELAY_KEY_PATH="${RELAY_KEY_PATH:-~/.ssh/id_ed25519_colab_relay}"
+RELAY_KEY_PATH="${RELAY_KEY_PATH/#\~/${HOME}}"
+
 REMOTE_ROOT="${REMOTE_ROOT:-/content}"
 REMOTE_COMFY_DIR="${REMOTE_COMFY_DIR:-/content/ComfyUI}"
 REMOTE_SCRIPTS_DIR="${REMOTE_SCRIPTS_DIR:-/content/colab-comfyui-remote}"
@@ -58,6 +67,10 @@ ensure_session_active() {
   fi
 }
 
+relay_is_configured() {
+  [[ -n "${RELAY_SSH_HOST}" && -n "${RELAY_REMOTE_HOST}" && -n "${RELAY_REMOTE_USER}" && -f "${RELAY_KEY_PATH}" ]]
+}
+
 ssh_control_path() {
   mkdir -p "${SSH_CONTROL_DIR}"
   chmod 700 "${SSH_CONTROL_DIR}" 2>/dev/null || true
@@ -83,7 +96,7 @@ close_ssh_master() {
   fi
 }
 
-# Multiplexed SSH wrapper: reuses a single colab ssh session to prevent HTTP 429
+# Multiplexed SSH wrapper for lightweight control commands
 colab_ssh() {
   require_cmd ssh
   local ctl
@@ -133,4 +146,16 @@ resolve_drive_output_dir() {
   local date_tag
   date_tag="$(date +%Y-%m-%d)"
   printf '%s/outputs/%s' "${DRIVE_BASE_DIR}" "${date_tag}"
+}
+
+start_remote_relay() {
+  if ! relay_is_configured; then
+    log_err "未完整配置 SSH 中转参数，请检查 .env 中的 RELAY_SSH_HOST / RELAY_REMOTE_HOST / RELAY_REMOTE_USER / RELAY_KEY_PATH。"
+    exit 1
+  fi
+  sync_remote_scripts
+  log_info "正在向 Colab 临时传输受限中转私钥 (${RELAY_KEY_PATH}) ..."
+  colab_ssh "umask 077 && cat > /tmp/colab_relay_key && chmod 600 /tmp/colab_relay_key" < "${RELAY_KEY_PATH}"
+  colab_ssh \
+    "RELAY_REMOTE_HOST='${RELAY_REMOTE_HOST}' RELAY_REMOTE_USER='${RELAY_REMOTE_USER}' RELAY_REMOTE_PORT='${RELAY_REMOTE_PORT}' RELAY_BIND_PORT='${RELAY_BIND_PORT}' REMOTE_PORT='${REMOTE_PORT}' bash '${REMOTE_SCRIPTS_DIR}/remote/start_relay.sh'"
 }

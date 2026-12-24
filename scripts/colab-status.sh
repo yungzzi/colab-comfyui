@@ -55,7 +55,7 @@ if session_is_active; then
       echo 'NOT MOUNTED'
     fi
     echo '--- ComfyUI (port ${REMOTE_PORT}) ---'
-    if curl -fsS http://127.0.0.1:${REMOTE_PORT}/system_stats >/dev/null 2>&1; then
+    if curl -fsS http://127.0.0.1:${REMOTE_PORT}/api/system_stats >/dev/null 2>&1; then
       OUT=\$(cat /content/comfyui.output_dir 2>/dev/null || echo '${REMOTE_COMFY_DIR}/output')
       echo \"RUNNING (http://127.0.0.1:${REMOTE_PORT}, output=\${OUT})\"
     else

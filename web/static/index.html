@@ -382,6 +382,11 @@
         </div>
 
         <div class="field">
+          <label for="tunnelModeSelect">网页访问通道</label>
+          <select id="tunnelModeSelect"></select>
+        </div>
+
+        <div class="field">
           <label>模型预设（下载到临时高速盘，不占 Drive 空间）</label>
           <div id="modelList" class="model-list"></div>
         </div>
@@ -559,6 +564,21 @@
         list.appendChild(label);
       }
 
+      const modeSel = document.getElementById("tunnelModeSelect");
+      modeSel.innerHTML = "";
+      if (appConfig.relay_configured) {
+        const optRelay = document.createElement("option");
+        optRelay.value = "relay";
+        optRelay.textContent = `SSH 私有高速中转 (${appConfig.relay_ssh_host} · 推荐秒开)`;
+        optRelay.selected = true;
+        modeSel.appendChild(optRelay);
+      }
+      const optDirect = document.createElement("option");
+      optDirect.value = "direct";
+      optDirect.textContent = "Colab 裸 SSH 直连 (无需中转 VPS)";
+      if (!appConfig.relay_configured) optDirect.selected = true;
+      modeSel.appendChild(optDirect);
+
       document.getElementById("useDrive").checked = appConfig.use_google_drive;
       document.getElementById("driveHint").textContent =
         `Drive 输出路径：${appConfig.drive_base_dir}/outputs/YYYY-MM-DD/`;
@@ -674,6 +694,7 @@
             models: getSelectedModels(),
             use_drive: document.getElementById("useDrive").checked,
             verbose: document.getElementById("verboseLog").checked,
+            tunnel_mode: document.getElementById("tunnelModeSelect").value,
           }),
         });
         await refreshStatus(false);
@@ -741,7 +762,11 @@
     }
 
     async function toggleTunnel(start) {
-      await api(start ? "/api/tunnel/start" : "/api/tunnel/stop", { method: "POST" });
+      const mode = document.getElementById("tunnelModeSelect").value;
+      await api(start ? "/api/tunnel/start" : "/api/tunnel/stop", {
+        method: "POST",
+        body: start ? JSON.stringify({ mode }) : undefined,
+      });
       await refreshStatus(false);
     }
 
@@ -759,7 +784,12 @@
       connectLogs();
       await loadConfig();
       await refreshStatus(false);
-      setInterval(() => refreshStatus(false), 4000);
+      setInterval(() => {
+        if (!document.hidden) refreshStatus(false);
+      }, 12000);
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) refreshStatus(false);
+      });
     })();
   </script>
 </body>

@@ -51,7 +51,7 @@ stop_existing() {
   sleep 1
 }
 
-if curl -fsS "http://127.0.0.1:${REMOTE_PORT}/system_stats" >/dev/null 2>&1; then
+if curl -fsS "http://127.0.0.1:${REMOTE_PORT}/api/system_stats" >/dev/null 2>&1; then
   PREV_OUT="$(cat "${OUT_STATE_FILE}" 2>/dev/null || echo "${REMOTE_COMFY_DIR}/output")"
   if [[ "${RESTART_COMFYUI}" == "true" || "${PREV_OUT}" != "${EFFECTIVE_OUT}" ]]; then
     echo "[remote] 检测到输出目录变更或要求重启 (${PREV_OUT} -> ${EFFECTIVE_OUT})，正在重启 ComfyUI..."
@@ -71,7 +71,7 @@ echo "${PID}" > "${PID_FILE}"
 echo "${EFFECTIVE_OUT}" > "${OUT_STATE_FILE}"
 
 for _ in $(seq 1 45); do
-  if curl -fsS "http://127.0.0.1:${REMOTE_PORT}/system_stats" >/dev/null 2>&1; then
+  if curl -fsS "http://127.0.0.1:${REMOTE_PORT}/api/system_stats" >/dev/null 2>&1; then
     echo "[remote] ComfyUI 启动成功 (PID=${PID}, 端口=${REMOTE_PORT}, 输出目录=${EFFECTIVE_OUT})。"
     exit 0
   fi
