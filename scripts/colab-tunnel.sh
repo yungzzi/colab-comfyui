@@ -87,12 +87,16 @@ fi
 
 if [[ "${MODE}" == "relay" ]]; then
   start_remote_relay
-  log_ok "建立高速私有中转隧道: ${BIND_ADDR}:${LOCAL_PORT} -> ${RELAY_SSH_HOST}:127.0.0.1:${RELAY_BIND_PORT} -> Colab:${REMOTE_PORT}"
-  echo ""
-  printf '  浏览器访问地址: \033[1;32mhttp://127.0.0.1:%s\033[0m  (模式: SSH 私有高速中转)\n' "${LOCAL_PORT}"
-  echo "  提示: 网页流量全程走私有中转 VPS，彻底绕开 Google WebSocket 限速，且不暴露公网端口。"
-  echo "  提示: 按 Ctrl+C 仅断开本地转发；彻底关机止损请运行 ./comfy stop"
-  echo ""
+  log_ok "正在建立高速私有中转隧道 (${RELAY_SSH_HOST} -> Colab:${REMOTE_PORT})..."
+  if [[ -n "${COMFY_PUBLIC_URL}" ]]; then
+    log_info "服务端代理模式：通道就绪后请直接点击右上角「打开 ComfyUI ↗」访问。"
+  else
+    echo ""
+    printf '  浏览器访问地址: \033[1;32mhttp://127.0.0.1:%s\033[0m  (模式: SSH 私有高速中转)\n' "${LOCAL_PORT}"
+    echo "  提示: 网页流量全程走私有中转 VPS，彻底绕开 Google WebSocket 限速，且不暴露公网端口。"
+    echo "  提示: 按 Ctrl+C 仅断开本地转发；彻底关机止损请运行 ./comfy stop"
+    echo ""
+  fi
 
   exec ssh -N \
     -L "${BIND_ADDR}:${LOCAL_PORT}:127.0.0.1:${RELAY_BIND_PORT}" \
@@ -103,11 +107,15 @@ if [[ "${MODE}" == "relay" ]]; then
 else
   # Close ControlMaster before opening bare direct tunnel so browser concurrency does not deadlock on mux
   close_ssh_master
-  log_ok "建立裸 SSH 直连转发: ${BIND_ADDR}:${LOCAL_PORT} -> ${COLAB_SSH_HOST}:127.0.0.1:${REMOTE_PORT}"
-  echo ""
-  printf '  浏览器访问地址: \033[1;32mhttp://127.0.0.1:%s\033[0m  (模式: Colab 直连)\n' "${LOCAL_PORT}"
-  echo "  提示: 按 Ctrl+C 仅断开本地隧道；彻底关机止损请运行 ./comfy stop"
-  echo ""
+  log_ok "正在建立 Colab 直连转发通道 (Colab:${REMOTE_PORT})..."
+  if [[ -n "${COMFY_PUBLIC_URL}" ]]; then
+    log_info "服务端代理模式：通道就绪后请直接点击右上角「打开 ComfyUI ↗」访问。"
+  else
+    echo ""
+    printf '  浏览器访问地址: \033[1;32mhttp://127.0.0.1:%s\033[0m  (模式: Colab 直连)\n' "${LOCAL_PORT}"
+    echo "  提示: 按 Ctrl+C 仅断开本地隧道；彻底关机止损请运行 ./comfy stop"
+    echo ""
+  fi
 
   exec ssh -N \
     -L "${BIND_ADDR}:${LOCAL_PORT}:127.0.0.1:${REMOTE_PORT}" \
