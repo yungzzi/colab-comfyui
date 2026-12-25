@@ -3,6 +3,7 @@ set -euo pipefail
 
 REMOTE_COMFY_DIR="${REMOTE_COMFY_DIR:-/content/ComfyUI}"
 INSTALL_MANAGER="${INSTALL_MANAGER:-true}"
+DRIVE_LORAS_DIR="${DRIVE_LORAS_DIR:-}"
 
 echo "[remote] Checking GPU & PyTorch..."
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || echo "[remote] WARNING: No GPU detected"
@@ -45,5 +46,20 @@ mkdir -p \
   "${REMOTE_COMFY_DIR}/models/vae" \
   "${REMOTE_COMFY_DIR}/models/loras" \
   "${REMOTE_COMFY_DIR}/output"
+
+if [[ -n "${DRIVE_LORAS_DIR}" && -d "$(dirname "${DRIVE_LORAS_DIR}")" ]]; then
+  mkdir -p "${DRIVE_LORAS_DIR}"
+  LOCAL_LORAS_DIR="${REMOTE_COMFY_DIR}/models/loras"
+  if [[ -L "${LOCAL_LORAS_DIR}" ]]; then
+    ln -sfn "${DRIVE_LORAS_DIR}" "${LOCAL_LORAS_DIR}"
+  elif [[ -d "${LOCAL_LORAS_DIR}" ]]; then
+    cp -rn "${LOCAL_LORAS_DIR}/." "${DRIVE_LORAS_DIR}/" 2>/dev/null || true
+    rm -rf "${LOCAL_LORAS_DIR}"
+    ln -s "${DRIVE_LORAS_DIR}" "${LOCAL_LORAS_DIR}"
+  else
+    ln -s "${DRIVE_LORAS_DIR}" "${LOCAL_LORAS_DIR}"
+  fi
+  echo "[remote] Linked models/loras -> ${DRIVE_LORAS_DIR} (persistent on Google Drive)"
+fi
 
 echo "[remote] ComfyUI setup finished."

@@ -135,12 +135,13 @@ mount_google_drive() {
     colab drivemount -s "${COLAB_SESSION}" "${DRIVE_MOUNT_PATH}"
   fi
 
-  local date_tag out_dir wf_dir
+  local date_tag out_dir wf_dir loras_dir
   date_tag="$(date +%Y-%m-%d)"
   out_dir="${DRIVE_BASE_DIR}/outputs/${date_tag}"
   wf_dir="${DRIVE_BASE_DIR}/workflows"
-  colab_ssh "mkdir -p '${out_dir}' '${wf_dir}'"
-  log_ok "Google Drive 目录就绪: ${out_dir}"
+  loras_dir="${DRIVE_BASE_DIR}/loras"
+  colab_ssh "mkdir -p '${out_dir}' '${wf_dir}' '${loras_dir}'"
+  log_ok "Google Drive 目录就绪: outputs=${out_dir}, loras=${loras_dir}"
 }
 
 resolve_drive_output_dir() {

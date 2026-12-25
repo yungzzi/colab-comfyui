@@ -74,15 +74,17 @@ ensure_session_active
 if [[ "${NO_START}" == "false" ]]; then
   OUTPUT_DIR_ARG=""
   WF_DIR_ARG=""
+  LORAS_DIR_ARG=""
   if [[ "${ENABLE_DRIVE}" == "true" ]]; then
     mount_google_drive
     OUTPUT_DIR_ARG="$(resolve_drive_output_dir)"
     WF_DIR_ARG="${DRIVE_BASE_DIR}/workflows"
+    LORAS_DIR_ARG="${DRIVE_BASE_DIR}/loras"
   fi
   sync_remote_scripts
   log_info "检查并启动云端 ComfyUI (端口 ${REMOTE_PORT}) ..."
   colab_ssh \
-    "REMOTE_COMFY_DIR='${REMOTE_COMFY_DIR}' REMOTE_PORT='${REMOTE_PORT}' OUTPUT_DIR='${OUTPUT_DIR_ARG}' DRIVE_WORKFLOWS_DIR='${WF_DIR_ARG}' RESTART_COMFYUI='${RESTART_COMFY}' bash '${REMOTE_SCRIPTS_DIR}/remote/start_comfyui.sh'"
+    "REMOTE_COMFY_DIR='${REMOTE_COMFY_DIR}' REMOTE_PORT='${REMOTE_PORT}' OUTPUT_DIR='${OUTPUT_DIR_ARG}' DRIVE_WORKFLOWS_DIR='${WF_DIR_ARG}' DRIVE_LORAS_DIR='${LORAS_DIR_ARG}' RESTART_COMFYUI='${RESTART_COMFY}' bash '${REMOTE_SCRIPTS_DIR}/remote/start_comfyui.sh'"
 fi
 
 if [[ "${MODE}" == "relay" ]]; then

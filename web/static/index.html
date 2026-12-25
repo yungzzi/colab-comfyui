@@ -395,7 +395,7 @@
         <div class="toggles">
           <label class="toggle-row">
             <input type="checkbox" id="useDrive" checked />
-            <span>成品与工作流直写 Google Drive（0秒关机等待）</span>
+            <span>成品、工作流与 LoRA 持久化到 Google Drive（0秒关机等待）</span>
           </label>
           <label class="toggle-row">
             <input type="checkbox" id="verboseLog" />
@@ -592,7 +592,7 @@
 
       document.getElementById("useDrive").checked = appConfig.use_google_drive;
       document.getElementById("driveHint").textContent =
-        `Drive 输出路径：${appConfig.drive_base_dir}/outputs/YYYY-MM-DD/`;
+        `Drive 持久化：outputs/YYYY-MM-DD/ · loras/ · workflows/ (基础大模型仍放临时高速盘)`;
       const openBtn = document.getElementById("openComfyBtn");
       openBtn.href = appConfig.comfy_url || `http://127.0.0.1:${appConfig.local_port}`;
       openBtn.textContent = appConfig.base_path ? "打开 ComfyUI ↗" : `打开 ComfyUI (:${appConfig.local_port})`;

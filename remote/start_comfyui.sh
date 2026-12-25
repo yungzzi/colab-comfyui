@@ -8,6 +8,7 @@ PID_FILE="/content/comfyui.pid"
 OUT_STATE_FILE="/content/comfyui.output_dir"
 OUTPUT_DIR="${OUTPUT_DIR:-}"
 DRIVE_WORKFLOWS_DIR="${DRIVE_WORKFLOWS_DIR:-}"
+DRIVE_LORAS_DIR="${DRIVE_LORAS_DIR:-}"
 RESTART_COMFYUI="${RESTART_COMFYUI:-false}"
 
 if [[ ! -f "${REMOTE_COMFY_DIR}/main.py" ]]; then
@@ -34,6 +35,22 @@ if [[ -n "${DRIVE_WORKFLOWS_DIR}" && -d "$(dirname "${DRIVE_WORKFLOWS_DIR}")" ]]
     ln -s "${DRIVE_WORKFLOWS_DIR}" "${LOCAL_WF_DIR}"
   else
     ln -s "${DRIVE_WORKFLOWS_DIR}" "${LOCAL_WF_DIR}"
+  fi
+fi
+
+# Optionally link models/loras directory to Google Drive for persistence
+if [[ -n "${DRIVE_LORAS_DIR}" && -d "$(dirname "${DRIVE_LORAS_DIR}")" ]]; then
+  mkdir -p "${DRIVE_LORAS_DIR}"
+  LOCAL_LORAS_DIR="${REMOTE_COMFY_DIR}/models/loras"
+  mkdir -p "$(dirname "${LOCAL_LORAS_DIR}")"
+  if [[ -L "${LOCAL_LORAS_DIR}" ]]; then
+    ln -sfn "${DRIVE_LORAS_DIR}" "${LOCAL_LORAS_DIR}"
+  elif [[ -d "${LOCAL_LORAS_DIR}" ]]; then
+    cp -rn "${LOCAL_LORAS_DIR}/." "${DRIVE_LORAS_DIR}/" 2>/dev/null || true
+    rm -rf "${LOCAL_LORAS_DIR}"
+    ln -s "${DRIVE_LORAS_DIR}" "${LOCAL_LORAS_DIR}"
+  else
+    ln -s "${DRIVE_LORAS_DIR}" "${LOCAL_LORAS_DIR}"
   fi
 fi
 
