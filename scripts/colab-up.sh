@@ -64,4 +64,6 @@ log_info "正在创建 Colab 会话 '${COLAB_SESSION}' (GPU=${GPU}, high_mem=${H
 "${CMD[@]}"
 
 log_ok "Colab 会话 '${COLAB_SESSION}' 启动完成！"
-log_info "下一步初始化环境与模型: ./scripts/colab-setup.sh --models flux-schnell"
+if [[ -z "${COMFY_PUBLIC_URL}" ]]; then
+  log_info "下一步初始化环境与模型: ./scripts/colab-setup.sh --models flux-schnell"
+fi

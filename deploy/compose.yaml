@@ -8,6 +8,7 @@ services:
     env_file:
       - ../.env
     environment:
+      TZ: "Asia/Shanghai"
       CONSOLE_BASE_PATH: "/console"
       COMFY_PUBLIC_URL: "/"
       TUNNEL_BIND_ADDR: "0.0.0.0"

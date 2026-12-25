@@ -308,13 +308,18 @@ class ColabManager:
 
         self._tunnel_reader_task = asyncio.create_task(_pump())
 
-        for _ in range(40):
+        for _ in range(120):
             if proc.returncode is not None:
                 self.logs.emit("[ERROR] SSH 通道意外退出，请检查上方日志。", level="error")
                 return False
             if self._local_port_open(cfg.local_port):
+                ready_hint = (
+                    "请直接点击右上角「打开 ComfyUI ↗」进入。"
+                    if cfg.comfy_public_url
+                    else f"浏览器可打开 http://127.0.0.1:{cfg.local_port}"
+                )
                 self.logs.emit(
-                    f"[OK] 通道就绪 [{mode_label}]！浏览器可打开 http://127.0.0.1:{cfg.local_port}",
+                    f"[OK] 通道就绪 [{mode_label}]！{ready_hint}",
                     level="ok",
                 )
                 return True

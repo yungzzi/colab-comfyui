@@ -76,4 +76,6 @@ if [[ "${AUTO_START}" == "true" ]]; then
 fi
 
 log_ok "环境初始化完成！"
-log_info "运行端口转发即可在浏览器打开 ComfyUI: ./comfy tunnel"
+if [[ -z "${COMFY_PUBLIC_URL}" ]]; then
+  log_info "运行端口转发即可在浏览器打开 ComfyUI: ./comfy tunnel"
+fi
