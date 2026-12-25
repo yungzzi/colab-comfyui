@@ -274,7 +274,7 @@ class ColabManager:
             "--mode",
             resolved_mode,
         ]
-        if bind_all:
+        if bind_all or cfg.tunnel_bind_addr == "0.0.0.0":
             cmd.append("--bind-all")
 
         mode_label = (
@@ -552,7 +552,7 @@ class ColabManager:
                 "mode": self._tunnel_mode if tunnel_managed else ("relay" if cfg.relay_configured else "direct"),
                 "port_open": port_open,
                 "local_port": cfg.local_port,
-                "url": f"http://127.0.0.1:{cfg.local_port}",
+                "url": cfg.effective_comfy_url,
             },
             "comfy_ready": comfy_stats is not None,
             "gpu": gpu_info,

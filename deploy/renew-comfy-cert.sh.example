@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+DOMAIN="comfy.YOUR-IP-DASHES.sslip.io"
+[[ "${RENEWED_LINEAGE:-}" == "/etc/letsencrypt/live/${DOMAIN}" ]] || exit 0
+install -m 600 "${RENEWED_LINEAGE}/fullchain.pem" /opt/personal-proxy/runtime/tls/comfy-fullchain.pem.new
+mv /opt/personal-proxy/runtime/tls/comfy-fullchain.pem.new /opt/personal-proxy/runtime/tls/comfy-fullchain.pem
+install -m 600 "${RENEWED_LINEAGE}/privkey.pem" /opt/personal-proxy/runtime/tls/comfy-privkey.pem.new
+mv /opt/personal-proxy/runtime/tls/comfy-privkey.pem.new /opt/personal-proxy/runtime/tls/comfy-privkey.pem
+docker exec personal-proxy-web-1 nginx -t
+docker exec personal-proxy-web-1 nginx -s reload
