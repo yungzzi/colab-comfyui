@@ -17,7 +17,8 @@ services:
       - ../data/ssh:/root/.ssh
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    mem_limit: 192m
+    mem_limit: 256m
+    memswap_limit: 512m
     networks:
       - personal_proxy_net
 
