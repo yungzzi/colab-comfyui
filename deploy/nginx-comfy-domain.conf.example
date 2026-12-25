@@ -11,6 +11,21 @@ server {
     add_header Referrer-Policy no-referrer always;
     client_max_body_size 100m;
 
+    # Compress large ComfyUI JSON (/api/object_info ~3MB -> ~200KB) and JS assets
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_comp_level 5;
+    gzip_proxied any;
+    gzip_types
+        text/plain
+        text/css
+        application/json
+        application/javascript
+        text/javascript
+        application/xml
+        image/svg+xml;
+
     resolver 127.0.0.11 valid=10s ipv6=off;
 
     # Internal auth_request subrequest against FastAPI session cookie
@@ -41,8 +56,10 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Connection "";
         proxy_buffering off;
         proxy_cache off;
+        gzip off;
         proxy_read_timeout 3600s;
     }
 
@@ -54,10 +71,11 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Connection "";
     }
 
-    # ComfyUI root + WebSocket (/ws) protected by unified auth_request
-    location / {
+    # Dedicated ComfyUI WebSocket endpoint (/ws)
+    location = /ws {
         auth_request /_comfy_auth;
         error_page 401 = @comfy_login;
 
@@ -70,7 +88,27 @@ server {
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
+        proxy_buffering off;
         proxy_read_timeout 3600s;
         proxy_send_timeout 3600s;
+    }
+
+    # ComfyUI HTTP assets, APIs, and image previews (clean HTTP/1.1 without forced Upgrade header)
+    location / {
+        auth_request /_comfy_auth;
+        error_page 401 = @comfy_login;
+
+        set $comfy_upstream http://colab-comfyui:8188;
+        proxy_pass $comfy_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Connection "";
+        proxy_buffers 16 32k;
+        proxy_buffer_size 32k;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
     }
 }
