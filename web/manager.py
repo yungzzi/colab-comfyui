@@ -118,8 +118,10 @@ class ColabManager:
         self._tunnel_reader_task: asyncio.Task[None] | None = None
         self._tunnel_mode: str = "auto"
 
-        # Lightweight cache to avoid excessive colab CLI calls during UI polling
+        # Lightweight cache & lock to prevent spawning concurrent colab CLI processes on low-RAM VPS
+        self._status_lock = asyncio.Lock()
         self._usage_cache: dict[str, Any] = {"ts": 0.0, "balance": None, "rate": None, "active_assignments": None}
+        self._session_cache: dict[str, Any] = {"ts": 0.0, "active": False}
         self._last_comfy_probe_ts: float = 0.0
         self._last_comfy_stats: dict[str, Any] | None = None
 
@@ -374,6 +376,7 @@ class ColabManager:
                     task_state.finished_at = now_hms()
                     self._pending_auth = None
                     self._usage_cache["ts"] = 0.0
+                    self._session_cache["ts"] = 0.0
 
             self._active_bg = asyncio.create_task(_runner())
             return task_state
@@ -474,32 +477,40 @@ class ColabManager:
     async def get_status(self, deep: bool = False) -> dict[str, Any]:
         cfg = self.cfg
         now = time.time()
+        busy = self.is_task_running()
 
-        # Cache `colab usage` for 15s unless deep refresh requested
-        if deep or (now - self._usage_cache["ts"] > 15.0):
-            usage_rc, usage_out = await self._run_capture(["colab", "usage"], timeout=12.0)
-            if usage_rc == 0:
-                balance = rate = active_assignments = None
-                m = re.search(r"Current balance:\s*([0-9.]+)", usage_out)
-                if m:
-                    balance = float(m.group(1))
-                m = re.search(r"Usage rate:\s*([0-9.]+/hr)", usage_out)
-                if m:
-                    rate = m.group(1)
-                m = re.search(r"Active assignments:\s*(\d+)", usage_out)
-                if m:
-                    active_assignments = int(m.group(1))
-                self._usage_cache = {
-                    "ts": now,
-                    "balance": balance,
-                    "rate": rate,
-                    "active_assignments": active_assignments,
-                }
+        # Skip spawning extra colab CLI subprocesses while a pipeline/model job is actively running
+        # to keep peak memory minimal on lightweight VPS hosts.
+        if not busy or deep:
+            async with self._status_lock:
+                now = time.time()
+                if deep or (now - self._usage_cache["ts"] > 30.0):
+                    usage_rc, usage_out = await self._run_capture(["colab", "usage"], timeout=12.0)
+                    if usage_rc == 0:
+                        balance = rate = active_assignments = None
+                        m = re.search(r"Current balance:\s*([0-9.]+)", usage_out)
+                        if m:
+                            balance = float(m.group(1))
+                        m = re.search(r"Usage rate:\s*([0-9.]+/hr)", usage_out)
+                        if m:
+                            rate = m.group(1)
+                        m = re.search(r"Active assignments:\s*(\d+)", usage_out)
+                        if m:
+                            active_assignments = int(m.group(1))
+                        self._usage_cache = {
+                            "ts": now,
+                            "balance": balance,
+                            "rate": rate,
+                            "active_assignments": active_assignments,
+                        }
 
-        status_rc, _ = await self._run_capture(
-            ["colab", "status", "-s", cfg.colab_session], timeout=10.0
-        )
-        session_active = status_rc == 0
+                if deep or (now - self._session_cache["ts"] > 15.0):
+                    status_rc, _ = await self._run_capture(
+                        ["colab", "status", "-s", cfg.colab_session], timeout=10.0
+                    )
+                    self._session_cache = {"ts": now, "active": status_rc == 0}
+
+        session_active = bool(self._session_cache["active"])
 
         tunnel_managed = (
             self._tunnel_proc is not None and self._tunnel_proc.returncode is None
