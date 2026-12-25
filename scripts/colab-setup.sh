@@ -53,9 +53,13 @@ fi
 
 sync_remote_scripts
 
+LORAS_DIR_ARG=""
+if [[ "${ENABLE_DRIVE}" == "true" ]]; then
+  LORAS_DIR_ARG="${DRIVE_BASE_DIR}/loras"
+fi
 log_info "开始在 ${COLAB_SSH_HOST} 上初始化 ComfyUI 环境 ..."
 colab_ssh \
-  "REMOTE_COMFY_DIR='${REMOTE_COMFY_DIR}' INSTALL_MANAGER='${INSTALL_MANAGER}' bash '${REMOTE_SCRIPTS_DIR}/remote/setup_comfyui.sh'"
+  "REMOTE_COMFY_DIR='${REMOTE_COMFY_DIR}' INSTALL_MANAGER='${INSTALL_MANAGER}' DRIVE_LORAS_DIR='${LORAS_DIR_ARG}' bash '${REMOTE_SCRIPTS_DIR}/remote/setup_comfyui.sh'"
 
 if [[ -n "${MODELS_CSV}" ]]; then
   IFS=',' read -r -a PRESETS <<< "${MODELS_CSV}"
@@ -72,7 +76,7 @@ if [[ "${AUTO_START}" == "true" ]]; then
   fi
   log_info "正在后台启动 ComfyUI (端口 ${REMOTE_PORT}) ..."
   colab_ssh \
-    "REMOTE_COMFY_DIR='${REMOTE_COMFY_DIR}' REMOTE_PORT='${REMOTE_PORT}' OUTPUT_DIR='${OUTPUT_DIR_ARG}' DRIVE_WORKFLOWS_DIR='${WF_DIR_ARG}' bash '${REMOTE_SCRIPTS_DIR}/remote/start_comfyui.sh'"
+    "REMOTE_COMFY_DIR='${REMOTE_COMFY_DIR}' REMOTE_PORT='${REMOTE_PORT}' OUTPUT_DIR='${OUTPUT_DIR_ARG}' DRIVE_WORKFLOWS_DIR='${WF_DIR_ARG}' DRIVE_LORAS_DIR='${LORAS_DIR_ARG}' bash '${REMOTE_SCRIPTS_DIR}/remote/start_comfyui.sh'"
 fi
 
 log_ok "环境初始化完成！"
