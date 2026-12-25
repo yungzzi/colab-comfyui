@@ -365,6 +365,7 @@
         打开 ComfyUI (:8188)
       </a>
       <button id="stopBtn" class="btn-danger" onclick="stopSession()">停止并释放 GPU</button>
+      <button id="logoutBtn" class="btn-sm" style="display:none;" onclick="logout()">退出登录</button>
     </div>
   </header>
 
@@ -474,18 +475,28 @@
 
   <script>
     let appConfig = null;
+    const BASE = window.location.pathname.replace(/\/+$/, "");
     const URL_RE = /(https?:\/\/[^\s"'<>]+)/g;
 
     async function api(path, opts = {}) {
-      const res = await fetch(path, {
+      const res = await fetch(`${BASE}${path}`, {
         headers: { "Content-Type": "application/json" },
         ...opts,
       });
+      if (res.status === 401) {
+        window.location.href = `${BASE}/login`;
+        throw new Error("未登录，正在跳转登录页...");
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.detail || `HTTP ${res.status}`);
       }
       return data;
+    }
+
+    async function logout() {
+      await api("/api/auth/logout", { method: "POST" });
+      window.location.href = `${BASE}/login`;
     }
 
     function appendLog(entry) {
@@ -526,7 +537,7 @@
     }
 
     function connectLogs() {
-      const es = new EventSource("/api/logs/stream");
+      const es = new EventSource(`${BASE}/api/logs/stream`);
       es.onmessage = (ev) => {
         try {
           appendLog(JSON.parse(ev.data));
@@ -583,8 +594,11 @@
       document.getElementById("driveHint").textContent =
         `Drive 输出路径：${appConfig.drive_base_dir}/outputs/YYYY-MM-DD/`;
       const openBtn = document.getElementById("openComfyBtn");
-      openBtn.href = `http://127.0.0.1:${appConfig.local_port}`;
-      openBtn.textContent = `打开 ComfyUI (:${appConfig.local_port})`;
+      openBtn.href = appConfig.comfy_url || `http://127.0.0.1:${appConfig.local_port}`;
+      openBtn.textContent = appConfig.base_path ? "打开 ComfyUI ↗" : `打开 ComfyUI (:${appConfig.local_port})`;
+      if (appConfig.auth_enabled) {
+        document.getElementById("logoutBtn").style.display = "inline-flex";
+      }
     }
 
     function getSelectedModels() {

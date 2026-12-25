@@ -26,6 +26,12 @@ def parse_env_file(path: Path) -> dict[str, str]:
     return values
 
 
+def _env(file_vals: dict[str, str], key: str, default: str = "") -> str:
+    if key in os.environ and os.environ[key] != "":
+        return os.environ[key]
+    return file_vals.get(key, default)
+
+
 @dataclass
 class AppConfig:
     repo_root: Path
@@ -36,6 +42,11 @@ class AppConfig:
     local_port: int
     remote_port: int
     ui_port: int
+    console_password: str
+    console_secret: str
+    console_base_path: str
+    comfy_public_url: str
+    tunnel_bind_addr: str
     use_google_drive: bool
     drive_mount_path: str
     drive_base_dir: str
@@ -49,6 +60,16 @@ class AppConfig:
     relay_key_path: str
 
     @property
+    def auth_enabled(self) -> bool:
+        return bool(self.console_password)
+
+    @property
+    def effective_comfy_url(self) -> str:
+        if self.comfy_public_url:
+            return self.comfy_public_url
+        return f"http://127.0.0.1:{self.local_port}"
+
+    @property
     def relay_configured(self) -> bool:
         return bool(
             self.relay_ssh_host
@@ -59,27 +80,35 @@ class AppConfig:
 
 
 def load_config() -> AppConfig:
-    env = parse_env_file(REPO_ROOT / ".env")
+    file_vals = parse_env_file(REPO_ROOT / ".env")
+    base_path = _env(file_vals, "CONSOLE_BASE_PATH", "").strip().rstrip("/")
+    if base_path and not base_path.startswith("/"):
+        base_path = "/" + base_path
     return AppConfig(
         repo_root=REPO_ROOT,
-        colab_session=env.get("COLAB_SESSION", "dev"),
-        colab_ssh_host=env.get("COLAB_SSH_HOST", "colab-dev"),
-        colab_gpu=env.get("COLAB_GPU", "L4"),
-        colab_high_mem=env.get("COLAB_HIGH_MEM", "false").lower() == "true",
-        local_port=int(env.get("LOCAL_PORT", "8188")),
-        remote_port=int(env.get("REMOTE_PORT", "8188")),
-        ui_port=int(env.get("UI_PORT", "8787")),
-        use_google_drive=env.get("USE_GOOGLE_DRIVE", "true").lower() == "true",
-        drive_mount_path=env.get("DRIVE_MOUNT_PATH", "/content/drive"),
-        drive_base_dir=env.get("DRIVE_BASE_DIR", "/content/drive/MyDrive/colab-comfyui"),
-        remote_comfy_dir=env.get("REMOTE_COMFY_DIR", "/content/ComfyUI"),
-        ssh_control_dir=env.get("SSH_CONTROL_DIR", "/tmp/colab-comfyui-ssh"),
-        relay_ssh_host=env.get("RELAY_SSH_HOST", ""),
-        relay_remote_host=env.get("RELAY_REMOTE_HOST", ""),
-        relay_remote_user=env.get("RELAY_REMOTE_USER", ""),
-        relay_remote_port=int(env.get("RELAY_REMOTE_PORT", "22")),
-        relay_bind_port=int(env.get("RELAY_BIND_PORT", "18188")),
-        relay_key_path=env.get("RELAY_KEY_PATH", "~/.ssh/id_ed25519_colab_relay"),
+        colab_session=_env(file_vals, "COLAB_SESSION", "dev"),
+        colab_ssh_host=_env(file_vals, "COLAB_SSH_HOST", "colab-dev"),
+        colab_gpu=_env(file_vals, "COLAB_GPU", "L4"),
+        colab_high_mem=_env(file_vals, "COLAB_HIGH_MEM", "false").lower() == "true",
+        local_port=int(_env(file_vals, "LOCAL_PORT", "8188")),
+        remote_port=int(_env(file_vals, "REMOTE_PORT", "8188")),
+        ui_port=int(_env(file_vals, "UI_PORT", "8787")),
+        console_password=_env(file_vals, "CONSOLE_PASSWORD", ""),
+        console_secret=_env(file_vals, "CONSOLE_SECRET", ""),
+        console_base_path=base_path,
+        comfy_public_url=_env(file_vals, "COMFY_PUBLIC_URL", ""),
+        tunnel_bind_addr=_env(file_vals, "TUNNEL_BIND_ADDR", "127.0.0.1"),
+        use_google_drive=_env(file_vals, "USE_GOOGLE_DRIVE", "true").lower() == "true",
+        drive_mount_path=_env(file_vals, "DRIVE_MOUNT_PATH", "/content/drive"),
+        drive_base_dir=_env(file_vals, "DRIVE_BASE_DIR", "/content/drive/MyDrive/colab-comfyui"),
+        remote_comfy_dir=_env(file_vals, "REMOTE_COMFY_DIR", "/content/ComfyUI"),
+        ssh_control_dir=_env(file_vals, "SSH_CONTROL_DIR", "/tmp/colab-comfyui-ssh"),
+        relay_ssh_host=_env(file_vals, "RELAY_SSH_HOST", ""),
+        relay_remote_host=_env(file_vals, "RELAY_REMOTE_HOST", ""),
+        relay_remote_user=_env(file_vals, "RELAY_REMOTE_USER", ""),
+        relay_remote_port=int(_env(file_vals, "RELAY_REMOTE_PORT", "22")),
+        relay_bind_port=int(_env(file_vals, "RELAY_BIND_PORT", "18188")),
+        relay_key_path=_env(file_vals, "RELAY_KEY_PATH", "~/.ssh/id_ed25519_colab_relay"),
     )
 
 

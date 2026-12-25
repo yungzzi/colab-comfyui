@@ -1,0 +1,76 @@
+# Standalone Nginx server block for Colab ComfyUI + Console subdomain.
+# Uses Docker embedded DNS (127.0.0.11) + variable proxy_pass so Nginx stays healthy even if colab-comfyui is stopped.
+server {
+    listen 443 ssl;
+    server_name comfy.YOUR-IP-DASHES.sslip.io;
+
+    ssl_certificate /tls/comfy-fullchain.pem;
+    ssl_certificate_key /tls/comfy-privkey.pem;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    client_max_body_size 100m;
+
+    resolver 127.0.0.11 valid=10s ipv6=off;
+
+    # Internal auth_request subrequest against FastAPI session cookie
+    location = /_comfy_auth {
+        internal;
+        set $console_upstream http://colab-comfyui:8787;
+        proxy_pass $console_upstream/console/api/auth/check;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Cookie $http_cookie;
+        proxy_set_header X-Original-URI $request_uri;
+    }
+
+    location @comfy_login {
+        return 302 /console/login?next=$request_uri;
+    }
+
+    # Console & login endpoints (FastAPI enforces auth internally for /console/ and /console/api/*)
+    location = /console {
+        return 302 /console/;
+    }
+
+    location /console/api/logs/stream {
+        set $console_upstream http://colab-comfyui:8787;
+        proxy_pass $console_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
+    }
+
+    location /console/ {
+        set $console_upstream http://colab-comfyui:8787;
+        proxy_pass $console_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+
+    # ComfyUI root + WebSocket (/ws) protected by unified auth_request
+    location / {
+        auth_request /_comfy_auth;
+        error_page 401 = @comfy_login;
+
+        set $comfy_upstream http://colab-comfyui:8188;
+        proxy_pass $comfy_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+}

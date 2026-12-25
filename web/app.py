@@ -3,16 +3,30 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from .auth import (
+    COOKIE_NAME,
+    SESSION_TTL_SECONDS,
+    check_password,
+    clear_failures,
+    client_ip,
+    is_rate_limited,
+    issue_session_token,
+    record_failure,
+    verify_session_token,
+)
 from .config import load_config, load_model_presets
 from .manager import ColabManager
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 manager = ColabManager()
+startup_cfg = load_config()
+BASE_PATH = startup_cfg.console_base_path  # "" locally or "/console" behind Azure Nginx
 
 
 @asynccontextmanager
@@ -23,12 +37,58 @@ async def lifespan(_app: FastAPI):
         if cfg.relay_configured
         else "Colab 裸 SSH 直连"
     )
-    manager.logs.emit(f"[INFO] Colab ComfyUI 控制台已启动，默认通道: {mode_hint}", level="ok")
+    auth_hint = "已开启密码鉴权" if cfg.auth_enabled else "本地免密模式"
+    manager.logs.emit(
+        f"[INFO] Colab ComfyUI 控制台已启动 ({auth_hint}，默认通道: {mode_hint})",
+        level="ok",
+    )
     yield
     await manager.shutdown()
 
 
-app = FastAPI(title="Colab ComfyUI Console", version="0.3.0", lifespan=lifespan)
+app = FastAPI(
+    title="Colab ComfyUI Console",
+    version="0.4.0",
+    lifespan=lifespan,
+    docs_url=f"{BASE_PATH}/docs" if not startup_cfg.auth_enabled else None,
+    redoc_url=None,
+    openapi_url=f"{BASE_PATH}/openapi.json" if not startup_cfg.auth_enabled else None,
+)
+
+
+@app.middleware("http")
+async def auth_middleware(request: Request, call_next):
+    cfg = load_config()
+    if not cfg.auth_enabled:
+        return await call_next(request)
+
+    path = request.url.path
+    public_paths = {
+        f"{BASE_PATH}/login",
+        f"{BASE_PATH}/login/",
+        f"{BASE_PATH}/api/auth/login",
+        f"{BASE_PATH}/api/auth/logout",
+        f"{BASE_PATH}/api/auth/check",
+    }
+    if path in public_paths:
+        return await call_next(request)
+
+    token = request.cookies.get(COOKIE_NAME)
+    if verify_session_token(cfg, token):
+        return await call_next(request)
+
+    if path.startswith(f"{BASE_PATH}/api/"):
+        return JSONResponse(status_code=401, content={"detail": "未登录或会话已过期"})
+
+    next_target = quote(path or (f"{BASE_PATH}/" if BASE_PATH else "/"), safe="/")
+    return RedirectResponse(url=f"{BASE_PATH}/login?next={next_target}", status_code=302)
+
+
+router = APIRouter(prefix=BASE_PATH)
+
+
+class LoginRequest(BaseModel):
+    password: str = Field(default="")
 
 
 class StartRequest(BaseModel):
@@ -57,12 +117,61 @@ class TunnelRequest(BaseModel):
     mode: str = Field(default="auto")
 
 
-@app.get("/")
+@router.get("/login")
+async def login_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "login.html")
+
+
+@router.post("/api/auth/login")
+async def auth_login(req: LoginRequest, request: Request, response: Response) -> dict[str, Any]:
+    cfg = load_config()
+    if not cfg.auth_enabled:
+        return {"ok": True, "auth_enabled": False}
+    ip = client_ip(request)
+    if is_rate_limited(ip):
+        raise HTTPException(status_code=429, detail="尝试次数过多，请 5 分钟后再试。")
+    if not check_password(cfg, req.password):
+        record_failure(ip)
+        raise HTTPException(status_code=401, detail="密码错误。")
+    clear_failures(ip)
+    token = issue_session_token(cfg)
+    is_https = (
+        request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto", "").lower() == "https"
+    )
+    response.set_cookie(
+        key=COOKIE_NAME,
+        value=token,
+        max_age=SESSION_TTL_SECONDS,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=is_https,
+    )
+    return {"ok": True}
+
+
+@router.post("/api/auth/logout")
+async def auth_logout(response: Response) -> dict[str, Any]:
+    response.delete_cookie(key=COOKIE_NAME, path="/")
+    return {"ok": True}
+
+
+@router.get("/api/auth/check")
+async def auth_check(request: Request) -> Response:
+    cfg = load_config()
+    token = request.cookies.get(COOKIE_NAME)
+    if verify_session_token(cfg, token):
+        return Response(status_code=200)
+    return Response(status_code=401)
+
+
+@router.get("/")
 async def index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
 
 
-@app.get("/api/config")
+@router.get("/api/config")
 async def get_config() -> dict[str, Any]:
     cfg = load_config()
     return {
@@ -72,6 +181,9 @@ async def get_config() -> dict[str, Any]:
         "default_high_mem": cfg.colab_high_mem,
         "local_port": cfg.local_port,
         "ui_port": cfg.ui_port,
+        "base_path": cfg.console_base_path,
+        "comfy_url": cfg.effective_comfy_url,
+        "auth_enabled": cfg.auth_enabled,
         "use_google_drive": cfg.use_google_drive,
         "drive_base_dir": cfg.drive_base_dir,
         "relay_configured": cfg.relay_configured,
@@ -87,12 +199,12 @@ async def get_config() -> dict[str, Any]:
     }
 
 
-@app.get("/api/status")
+@router.get("/api/status")
 async def get_status(deep: bool = False) -> dict[str, Any]:
     return await manager.get_status(deep=deep)
 
 
-@app.post("/api/start")
+@router.post("/api/start")
 async def start_pipeline(req: StartRequest) -> dict[str, Any]:
     try:
         task = await manager.start_pipeline(
@@ -108,7 +220,7 @@ async def start_pipeline(req: StartRequest) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@app.post("/api/stop")
+@router.post("/api/stop")
 async def stop_session(req: StopRequest) -> dict[str, Any]:
     try:
         task = await manager.stop_session(
@@ -119,7 +231,7 @@ async def stop_session(req: StopRequest) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@app.post("/api/models")
+@router.post("/api/models")
 async def download_models(req: ModelsRequest) -> dict[str, Any]:
     if not req.custom_url and not req.presets:
         raise HTTPException(status_code=400, detail="请至少选择一个预设或填写模型 URL。")
@@ -135,26 +247,26 @@ async def download_models(req: ModelsRequest) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@app.post("/api/tunnel/start")
+@router.post("/api/tunnel/start")
 async def start_tunnel(req: TunnelRequest | None = None) -> dict[str, Any]:
     mode = req.mode if req else "auto"
     ok = await manager.start_tunnel(mode=mode)
     return {"ok": ok}
 
 
-@app.post("/api/tunnel/stop")
+@router.post("/api/tunnel/stop")
 async def stop_tunnel() -> dict[str, Any]:
     await manager.stop_tunnel()
     return {"ok": True}
 
 
-@app.post("/api/task/cancel")
+@router.post("/api/task/cancel")
 async def cancel_task() -> dict[str, Any]:
     cancelled = await manager.cancel_job()
     return {"ok": cancelled}
 
 
-@app.post("/api/task/confirm-auth")
+@router.post("/api/task/confirm-auth")
 async def confirm_auth() -> dict[str, Any]:
     ok = await manager.confirm_auth()
     if not ok:
@@ -162,13 +274,13 @@ async def confirm_auth() -> dict[str, Any]:
     return {"ok": True}
 
 
-@app.post("/api/logs/clear")
+@router.post("/api/logs/clear")
 async def clear_logs() -> dict[str, Any]:
     manager.logs.clear()
     return {"ok": True}
 
 
-@app.get("/api/logs/stream")
+@router.get("/api/logs/stream")
 async def stream_logs() -> StreamingResponse:
     return StreamingResponse(
         manager.logs.subscribe(),
@@ -179,3 +291,11 @@ async def stream_logs() -> StreamingResponse:
             "X-Accel-Buffering": "no",
         },
     )
+
+
+app.include_router(router)
+
+if BASE_PATH:
+    @app.get(BASE_PATH)
+    async def redirect_base_slash() -> RedirectResponse:
+        return RedirectResponse(url=f"{BASE_PATH}/", status_code=302)

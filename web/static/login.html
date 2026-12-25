@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>登录 · Colab ComfyUI 控制台</title>
+  <style>
+    :root {
+      --bg: #f4f6fb;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --red: #dc2626;
+      --red-bg: #fef2f2;
+      --red-border: #fecaca;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 380px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px 26px;
+      box-shadow: 0 4px 24px rgba(15, 23, 42, 0.06);
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .logo {
+      width: 36px; height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #2563eb, #38bdf8);
+      color: #fff;
+      font-weight: 700;
+      font-size: 16px;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 2px 10px rgba(37, 99, 235, 0.25);
+    }
+    h1 { font-size: 17px; font-weight: 700; }
+    .sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+    label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    input[type="password"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      font-size: 14px;
+      outline: none;
+      margin-bottom: 14px;
+    }
+    input[type="password"]:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+    }
+    button {
+      width: 100%;
+      padding: 10px 14px;
+      border: none;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    button:hover:not(:disabled) { background: var(--accent-hover); }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .err {
+      display: none;
+      margin-bottom: 12px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--red-bg);
+      border: 1px solid var(--red-border);
+      color: var(--red);
+      font-size: 12.5px;
+    }
+    .err.show { display: block; }
+  </style>
+</head>
+<body>
+  <form class="card" id="loginForm">
+    <div class="header">
+      <div class="logo">C</div>
+      <div>
+        <h1>Colab ComfyUI 控制台</h1>
+        <div class="sub">登录后可同时访问控制台与 ComfyUI</div>
+      </div>
+    </div>
+    <div id="errBox" class="err"></div>
+    <label for="pwd">访问密码</label>
+    <input type="password" id="pwd" placeholder="请输入访问密码" autocomplete="current-password" autofocus required />
+    <button type="submit" id="submitBtn">登录</button>
+  </form>
+
+  <script>
+    const BASE = window.location.pathname.replace(/\/login\/?$/, "");
+    const params = new URLSearchParams(window.location.search);
+    const nextUrl = params.get("next") || (BASE ? `${BASE}/` : "/");
+
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById("errBox");
+      const btn = document.getElementById("submitBtn");
+      errBox.classList.remove("show");
+      btn.disabled = true;
+      try {
+        const res = await fetch(`${BASE}/api/auth/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: document.getElementById("pwd").value }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.detail || "登录失败");
+        }
+        window.location.href = nextUrl.startsWith("/") ? nextUrl : (BASE ? `${BASE}/` : "/");
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.classList.add("show");
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
